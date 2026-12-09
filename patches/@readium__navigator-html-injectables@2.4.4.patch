@@ -4,14 +4,14 @@ index de1896a9..fe1f7ab2 100644
 +++ b/dist/index.js
 @@ -2348,7 +2348,8 @@ class DecorationGroup {
              style="${[
-      `background-color: ${t.decoration?.style?.tint ?? pe} !important`,
-      //"opacity: 0.3 !important",
-      `mix-blend-mode: ${p ? "exclusion" : "multiply"} !important`,
-      "opacity: 1 !important",
+       `background-color: ${t.decoration?.style?.tint ?? pe} !important`,
+       //"opacity: 0.3 !important",
+       `mix-blend-mode: ${p ? "exclusion" : "multiply"} !important`,
+       "opacity: 1 !important",
 -      "box-sizing: border-box !important"
 +      "box-sizing: border-box !important",
 +      "z-index: -1 !important"
-    ].join("; ")}"
+     ].join("; ")}"
 @@ -3530,8 +3531,23 @@ const F = class F extends K {
        const s = e.getRangeAt(0)?.getClientRects();
        if (!s || s.length === 0)

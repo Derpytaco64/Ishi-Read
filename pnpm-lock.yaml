@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@readium/navigator-html-injectables@2.4.4': 6060265fa667b0528649e07d57992044d890c89b5c55743a08aa5f2db1265b40
+  '@readium/navigator-html-injectables@2.4.4': 9ad65e04e2b961b58e606e99ce981657b33c6e979c6d50dd84a2b3ca29c62e61
   '@readium/navigator@2.6.1': cee781d4d5610f3c3037fcaf01acebfd9e09a2a76be606d5cb4bf52430361fa8
 
 importers:
@@ -23,7 +23,7 @@ importers:
         version: 2.6.1(patch_hash=cee781d4d5610f3c3037fcaf01acebfd9e09a2a76be606d5cb4bf52430361fa8)
       '@readium/navigator-html-injectables':
         specifier: '>=2.4.4'
-        version: 2.4.4(patch_hash=6060265fa667b0528649e07d57992044d890c89b5c55743a08aa5f2db1265b40)
+        version: 2.4.4(patch_hash=9ad65e04e2b961b58e606e99ce981657b33c6e979c6d50dd84a2b3ca29c62e61)
       '@readium/shared':
         specifier: '>=2.2.3'
         version: 2.2.3
@@ -5125,7 +5125,7 @@ snapshots:
 
   '@readium/css@2.0.5': {}
 
-  '@readium/navigator-html-injectables@2.4.4(patch_hash=6060265fa667b0528649e07d57992044d890c89b5c55743a08aa5f2db1265b40)': {}
+  '@readium/navigator-html-injectables@2.4.4(patch_hash=9ad65e04e2b961b58e606e99ce981657b33c6e979c6d50dd84a2b3ca29c62e61)': {}
 
   '@readium/navigator@2.6.1(patch_hash=cee781d4d5610f3c3037fcaf01acebfd9e09a2a76be606d5cb4bf52430361fa8)': {}
 
