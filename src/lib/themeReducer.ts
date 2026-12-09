@@ -27,7 +27,7 @@ export interface ProgressionFormatStateObject {
   webPub?: ThProgressionFormat;
 }
 
-export interface ProgressionFormatStateChangePayload {
+export interface ProgressionFormatOverrideChangePayload {
   type: string;
   payload: {
     key: "reflow" | "fxl" | "webPub";
@@ -81,7 +81,7 @@ export const themeSlice = createSlice({
     setTheme: (state, action: ThemeStateChangePayload) => {
       state.theme[action.payload.key] = action.payload.value || "auto"
     },
-    setProgressionFormat: (state, action: ProgressionFormatStateChangePayload) => {
+    setProgressionFormatOverride: (state, action: ProgressionFormatOverrideChangePayload) => {
       state.progressionFormat[action.payload.key] = action.payload.value
     },
     setReducedMotion: (state, action) => {
@@ -110,7 +110,7 @@ export const {
   setMonochrome,
   setColorScheme,
   setTheme,
-  setProgressionFormat,
+  setProgressionFormatOverride,
   setReducedMotion,
   setReducedTransparency, 
   setContrast, 

@@ -10,7 +10,7 @@ import { StatefulRadioGroup } from "./StatefulRadioGroup";
 import { useI18n } from "@/i18n/useI18n";
 
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
-import { setProgressionFormat } from "@/lib/themeReducer";
+import { setProgressionFormatOverride } from "@/lib/themeReducer";
 
 // CLAUDE-ADDED: Lets the user pick whether the footer's page-count progression (when the
 // configured format for this breakpoint shows one at all) counts pages across the whole book or
@@ -30,7 +30,7 @@ export const StatefulProgressionFormat = ({ standalone = true }: StatefulSetting
   const value = override === ThProgressionFormat.chapterPositionsPercentOfTotal ? CHAPTER_VALUE : DEFAULT_VALUE;
 
   const updatePreference = useCallback((val: string) => {
-    dispatch(setProgressionFormat({
+    dispatch(setProgressionFormatOverride({
       key: "reflow",
       value: val === CHAPTER_VALUE ? ThProgressionFormat.chapterPositionsPercentOfTotal : undefined
     }));
