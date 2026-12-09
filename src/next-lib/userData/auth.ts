@@ -49,11 +49,12 @@ export interface UserRecord {
   anilistAccessToken: string | null;
   anilistUserId: number | null;
   anilistScoreFormat: string | null;
-  // CLAUDE-ADDED: Discord-role-style access tags (see visibilityTags.ts) -- a user sees a series/
-  // book that's been restricted to one or more tags only if they hold at least one of them.
-  // Optional/undefined (not defaulted to []) so existing users.json entries from before this field
-  // existed round-trip through readUsers/writeUsers completely unchanged until explicitly edited;
-  // treat as "no tags" (readVisibilityTagIds below) wherever it's read, never assume it's an array.
+  // CLAUDE-ADDED: Library-scoping tags (see visibilityTags.ts) -- holding none means the user sees
+  // the whole library; holding one or more scopes them to just the series/books carrying at least
+  // one of those tags. Optional/undefined (not defaulted to []) so existing users.json entries
+  // from before this field existed round-trip through readUsers/writeUsers completely unchanged
+  // until explicitly edited. Never assume it's an array, and never read it raw: put it through
+  // visibilityTags.ts's effectiveUserTagIds, which drops ids whose tag has since been deleted.
   tagIds?: string[];
 }
 

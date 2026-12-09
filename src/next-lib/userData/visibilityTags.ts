@@ -4,16 +4,28 @@ import crypto from "crypto";
 import { getUserDataDir } from "./publicationsConfig";
 import { readJsonFile, writeJsonFileAtomic } from "./jsonStore";
 
-// CLAUDE-ADDED: Discord-role-style access control -- an admin creates named tags, assigns one or
-// more to a user (UserRecord.tagIds), and assigns one or more to a series or an individual book
-// (restriction can target either, not just series, since a standalone book has no series to tag).
-// A series/book with no tags assigned stays visible to everyone (today's behavior, completely
-// unchanged for existing libraries) -- only items an admin has explicitly tagged become
-// restricted, and then only to users holding at least one matching tag (any-of, not all-of).
+// CLAUDE-ADDED: Per-user library scoping -- an admin creates named tags, assigns one or more to a
+// user (UserRecord.tagIds), and assigns one or more to a series or an individual book (either can
+// be tagged, not just series, since a standalone book has no series to tag). The tags scope the
+// *user*, not the item:
+//
+//   - A user with no tags sees the entire library, tagged items included. This is the default and
+//     the behavior every existing users.json entry keeps without being touched.
+//   - A user with one or more tags sees only series/books carrying at least one of those same tags
+//     (any-of, not all-of). Everything else -- including untagged items -- is hidden from them.
+//   - Admins bypass the whole thing and always see the full library (see /api/books).
+//
+// So a tag is a whitelist from the restricted user's side, and assigning tags to content is how
+// you let a tagged user reach it. Note this is the inverse of a Discord-style role gate, where an
+// untagged item is public and a tag locks it down: here an untagged item is what a *scoped* user
+// cannot reach.
+//
 // Two separate, independent stores: the tag roster itself (visibilityTags.json) and which
 // series/books carry which tags (visibilityAssignments.json) -- deleting a tag only removes it
 // from the roster, it deliberately does NOT cascade into every assignment that referenced it (see
 // deleteTag below), so this never needs to touch/rewrite the books list or any other user's data.
+// User-held tag ids are reconciled against the live roster on read instead, which is what keeps a
+// deleted tag from silently blanking a user's library -- see effectiveUserTagIds.
 
 export interface VisibilityTag {
   id: string;
@@ -107,12 +119,25 @@ export function bookVisibilityKey(manifestUrl: string): string {
   return `book:${manifestUrl}`;
 }
 
-/** True if a user holding [userTagIds] should see an item whose own visibility tags are
- *  [itemTagIds] -- no tags at all means unrestricted/visible to everyone; any tag present means at
- *  least one must be held (any-of match, not all-of, same as Discord roles granting access to a
- *  channel). */
+/** Drops any tag id a user still carries that no longer exists in the roster, so [isVisibleToUser]
+ *  only ever sees live tags. This matters because [deleteTag] deliberately doesn't cascade: a user
+ *  whose only tag was deleted would otherwise still count as scoped, match nothing, and find their
+ *  whole library empty. Reconciling here means a deleted tag correctly drops them back to the
+ *  unscoped "sees everything" default without rewriting users.json. Always run a user's tagIds
+ *  through this before handing them to [isVisibleToUser]. */
+export function effectiveUserTagIds(userTagIds: string[] | undefined): string[] {
+  if (!userTagIds || userTagIds.length === 0) return [];
+  const liveTagIds = new Set(getAllTags().map((t) => t.id));
+  return userTagIds.filter((id) => liveTagIds.has(id));
+}
+
+/** True if a user holding [userTagIds] (already reconciled through [effectiveUserTagIds]) should
+ *  see an item whose own visibility tags are [itemTagIds]. A user with no tags is unscoped and
+ *  sees everything; a user with tags sees only items sharing at least one of them (any-of match,
+ *  not all-of), which means an untagged item is hidden from them. See this file's top comment for
+ *  why it's oriented this way round. */
 export function isVisibleToUser(itemTagIds: string[] | undefined, userTagIds: string[] | undefined): boolean {
-  if (!itemTagIds || itemTagIds.length === 0) return true;
-  if (!userTagIds || userTagIds.length === 0) return false;
+  if (!userTagIds || userTagIds.length === 0) return true;
+  if (!itemTagIds || itemTagIds.length === 0) return false;
   return itemTagIds.some((id) => userTagIds.includes(id));
 }

@@ -10,7 +10,7 @@ import { recordBookTitles } from "@/next-lib/userData/bookTitles";
 import { getPositionFilePath } from "@/next-lib/userData/paths";
 import { getCurrentUserId } from "@/next-lib/userData/session";
 import { getUserById } from "@/next-lib/userData/auth";
-import { getAssignments, seriesVisibilityKey, bookVisibilityKey, isVisibleToUser } from "@/next-lib/userData/visibilityTags";
+import { getAssignments, seriesVisibilityKey, bookVisibilityKey, isVisibleToUser, effectiveUserTagIds } from "@/next-lib/userData/visibilityTags";
 
 export const runtime = "nodejs";
 
@@ -727,27 +727,34 @@ export async function GET() {
 
     if (titleEntries.length > 0) recordBookTitles(titleEntries);
 
-    // CLAUDE-ADDED: Visibility-tag filtering (see visibilityTags.ts) -- a series or standalone
-    // book an admin has restricted to one or more tags is dropped from the response entirely for
-    // anyone not holding a matching tag. Untagged items (the default for every existing library)
-    // are completely unaffected. Checked at both levels independently: a book inside a restricted
-    // series needs the series' tag, while a book with no series of its own can still be
-    // individually restricted (seriesVisibilityKey has nothing to key off of there).
+    // CLAUDE-ADDED: Visibility-tag filtering (see visibilityTags.ts). A user holding no tags is
+    // unscoped and gets the whole library (the default for every existing user); a user holding
+    // tags gets only the series/books carrying at least one of those tags, with everything else --
+    // untagged content included -- dropped from the response entirely.
     const currentUser = getUserById(userId);
     const assignments = getAssignments();
+    // Reconciled once per request rather than per book: getAllTags() behind this reads the roster
+    // file, and the answer is the same for every book in the loop.
+    const userTagIds = effectiveUserTagIds(currentUser?.tagIds);
     // CLAUDE-ADDED: Admins always see the full, unfiltered library -- they're the ones who assign
-    // these restrictions in the first place, and having to grant themselves every tag just to
+    // these tags in the first place, and having to grant themselves every tag just to
     // verify/manage tagged content would be backwards.
     const visibleBooks = currentUser?.isAdmin ? books : books.filter((book) => {
-      const userTagIds = currentUser?.tagIds;
+      // The two levels are unioned, not checked independently: a book's effective tags are its
+      // series' tags plus any assigned to the book itself. Testing them separately would be wrong
+      // under per-user scoping -- books inside a tagged series almost never carry a `book:` entry
+      // of their own, and an untagged item fails the check for a scoped user, so an independent
+      // second test would reject every book in a correctly-tagged series.
       const seriesKey = book.series ? seriesVisibilityKey(book.series.name, book.isAudiobook) : null;
-      if (seriesKey && !isVisibleToUser(assignments[seriesKey], userTagIds)) return false;
-
       const manifestUrl = decodeURIComponent(book.url.slice("/read/manifest/".length));
       const bookKey = bookVisibilityKey(manifestUrl);
-      if (!isVisibleToUser(assignments[bookKey], userTagIds)) return false;
 
-      return true;
+      const itemTagIds = [
+        ...(seriesKey ? assignments[seriesKey] ?? [] : []),
+        ...(assignments[bookKey] ?? [])
+      ];
+
+      return isVisibleToUser(itemTagIds, userTagIds);
     });
 
     return NextResponse.json({ books: visibleBooks });

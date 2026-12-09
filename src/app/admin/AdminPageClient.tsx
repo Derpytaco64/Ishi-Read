@@ -1561,8 +1561,9 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
                         </form>
                       ) }
 
-                      { /* CLAUDE-ADDED: Which visibility tags this user holds -- a series/book
-                           restricted to one of these becomes visible to them (see
+                      { /* CLAUDE-ADDED: Which visibility tags this user holds. Checking any at all
+                           scopes them to only the series/books carrying one of those tags;
+                           unchecking all of them puts them back to seeing the whole library (see
                            visibilityTags.ts's isVisibleToUser). Each checkbox PATCHes immediately,
                            same as toggleAdmin/toggleDisabled above, rather than needing a separate
                            Save step. */ }
@@ -1607,9 +1608,11 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
 
           <DisclosurePanel className={ styles.disclosurePanel }>
             <p className={ styles.textSettingStatus }>
-              Restrict a series or book to one or more tags below, then grant a user access by
-              assigning them that same tag (in Users above). A series/book with no tags stays
-              visible to everyone, same as today.
+              Tags scope what a user is allowed to see. A user with no tags sees the entire
+              library. A user with one or more tags sees only the series and books carrying at
+              least one of those same tags &mdash; everything else, including untagged content, is
+              hidden from them. Create tags here, assign them to users in Users above, and to
+              series/books below. Admins always see everything.
             </p>
 
             { tagsError && <p className={ styles.textSettingStatusError }>{ tagsError }</p> }
@@ -1689,13 +1692,14 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
           </DisclosurePanel>
         </Disclosure>
 
-        { /* CLAUDE-ADDED: Which series/books are restricted to which tags -- /api/books' GET
-             filters against exactly these assignments (keyed the same way, see
-             seriesVisibilityKey/bookVisibilityKey above) for any non-admin user. */ }
+        { /* CLAUDE-ADDED: Which series/books carry which tags -- /api/books' GET filters against
+             exactly these assignments (keyed the same way, see seriesVisibilityKey/
+             bookVisibilityKey above) for any non-admin user. A series' tags and a book's own tags
+             are unioned there, so tagging the series is enough to reach every book in it. */ }
         <Disclosure className={ styles.disclosure }>
           <Heading className={ styles.disclosureHeading }>
             <Button slot="trigger" className={ styles.disclosureTrigger }>
-              <span className={ styles.disclosureLabel }>Series &amp; Book Restrictions</span>
+              <span className={ styles.disclosureLabel }>Series &amp; Book Tags</span>
               <ChevronDown aria-hidden="true" focusable="false" className={ styles.disclosureChevron } />
             </Button>
           </Heading>
@@ -1706,7 +1710,7 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
             { (isLoadingAssignments || restrictionBooks === null) ? (
               <p className={ styles.textSettingStatus }>Loading…</p>
             ) : tags.length === 0 ? (
-              <p className={ styles.textSettingStatus }>Create a tag above first, then come back here to restrict a series or book to it.</p>
+              <p className={ styles.textSettingStatus }>Create a tag above first, then come back here to assign it to a series or book.</p>
             ) : (
               <>
                 { restrictionGroups.series.length > 0 && (
