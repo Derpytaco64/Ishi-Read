@@ -39,6 +39,13 @@ export const getSupportedProgressionFormats = (
     );
   }
 
+  // CLAUDE-ADDED: Chapter-relative page numbers require the real per-resource page map from
+  // useExactPageCount (resourcePages) -- the coarse positionsList fallback has no concept of
+  // "pages within this chapter", so this format isn't offered at all without it (FXL/scroll).
+  if (effectiveCurrentPositions.length > 0 && effectiveTotalPositions && exact?.resourcePages) {
+    supported.push(ThProgressionFormat.chapterPositionsPercentOfTotal);
+  }
+
   if (positionsLeft !== undefined) {
     supported.push(ThProgressionFormat.positionsLeft);
   }

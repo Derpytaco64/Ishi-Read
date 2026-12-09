@@ -23,6 +23,7 @@ import { StatefulLineHeight } from "../../Settings/Spacing/StatefulLineHeight";
 import { StatefulMarginHorizontal } from "../../Epub/Settings/StatefulMarginHorizontal";
 import { StatefulParagraphIndent } from "../../Settings/Spacing/StatefulParagraphIndent";
 import { StatefulParagraphSpacing } from "../../Settings/Spacing/StatefulParagraphSpacing";
+import { StatefulProgressionFormat } from "../../Settings/StatefulProgressionFormat";
 import { StatefulPublisherStyles } from "../../Settings/StatefulPublisherStyles";
 import { StatefulSpacingGroup } from "../../Settings/Spacing/StatefulSpacingGroup";
 import { StatefulSpacingPresets } from "../../Settings/Spacing/StatefulSpacingPresets";
@@ -105,6 +106,9 @@ export const createDefaultPlugin = (): ThPlugin => {
         [ThSettingsKeys.paragraphSpacing]: {
           Comp: StatefulParagraphSpacing,
           type: "spacing"
+        },
+        [ThSettingsKeys.progressionFormat]: {
+          Comp: StatefulProgressionFormat
         },
         [ThSettingsKeys.publisherStyles]: {
           Comp: StatefulPublisherStyles,

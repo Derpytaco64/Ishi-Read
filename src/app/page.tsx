@@ -16,11 +16,13 @@ import Image from "next/image";
 
 import { isManifestRouteEnabled } from "./ManifestRouteEnabled";
 import { getBookProgressPercent, getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
-import { buildNotesMarkdown, saveTextFile, notesExportFilename } from "@/helpers/exportNotes";
+import { buildAnnotationsMarkdown, saveTextFile, annotationsExportFilename } from "@/helpers/exportNotes";
 import { useCoverSize } from "./useCoverSize";
 import { useCustomShelves } from "./useCustomShelves";
 import { fetchLibraryPrefsFromServer, saveLibraryPrefsToServer } from "@/lib/userData/libraryPrefsApi";
 import { fetchNotesFromServer } from "@/lib/userData/notesApi";
+import { fetchHighlightsFromServer } from "@/lib/userData/highlightsApi";
+import { fetchBookmarksFromServer } from "@/lib/userData/bookmarksApi";
 import { DEFAULT_LIBRARY_VIEW, LIBRARY_VIEW_STORAGE_KEY, LibraryView } from "./libraryView";
 import { ACTIVE_SHELF_ID_STORAGE_KEY, ShelfModalState } from "./customShelves";
 import {
@@ -215,6 +217,48 @@ export default function Home() {
 
   const openContextMenu = (e: MouseEvent, publication: Publication) => {
     setContextMenuState({ publication, x: e.clientX, y: e.clientY });
+  };
+
+  // CLAUDE-ADDED: Multiselect for bulk Export, entered via the book context menu's "Select" row
+  // rather than replacing right-click outright -- a normal right-click still opens that same menu.
+  // Keyed by publication.url; selectionMode is just "is this non-empty" so there's only one source
+  // of truth instead of a separate boolean that could desync from it.
+  const [selectedForExport, setSelectedForExport] = useState<Map<string, Publication>>(new Map());
+  const selectionMode = selectedForExport.size > 0;
+
+  const toggleSelected = (publication: Publication) => {
+    setSelectedForExport((prev) => {
+      const next = new Map(prev);
+      if (next.has(publication.url)) next.delete(publication.url);
+      else next.set(publication.url, publication);
+      return next;
+    });
+  };
+
+  const exportSelected = () => {
+    const publications = Array.from(selectedForExport.values());
+
+    Promise.all(
+      publications.map(async (publication) => {
+        const manifestUrl = getManifestUrlFromBookUrl(publication.url);
+        if (!manifestUrl) return "";
+
+        const [notes, highlights, bookmarks] = await Promise.all([
+          fetchNotesFromServer(manifestUrl),
+          fetchHighlightsFromServer(manifestUrl),
+          fetchBookmarksFromServer(manifestUrl)
+        ]);
+
+        return buildAnnotationsMarkdown(publication.title, publication.author, notes, highlights, bookmarks);
+      })
+    ).then((sections) => {
+      const filename = publications.length === 1
+        ? annotationsExportFilename(publications[0]!.title)
+        : `Annotations - ${ publications.length } books.md`;
+
+      saveTextFile(filename, sections.filter(Boolean).join("\n\n---\n\n"));
+      setSelectedForExport(new Map());
+    });
   };
 
   // CLAUDE-ADDED: Defaults to all shelves visible on the server render; the mount effect below
@@ -596,6 +640,16 @@ export default function Home() {
         <p className="subtitle">Vibe coding html to a proper web reader for media servers...</p>
       </header>
 
+      { /* CLAUDE-ADDED: Multiselect's bulk-action bar -- Export only, no Download (the web reader
+           streams rather than keeping local files, so there's nothing to bulk-download here). */ }
+      { selectionMode && (
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem", padding: "0.5rem 0" }}>
+          <span>{ selectedForExport.size } selected</span>
+          <button type="button" onClick={ exportSelected }>Export</button>
+          <button type="button" onClick={ () => setSelectedForExport(new Map()) }>Cancel</button>
+        </div>
+      ) }
+
       {/* <h2>Our selection</h2>
 
       <PublicationGrid
@@ -631,6 +685,9 @@ export default function Home() {
               onContextMenu={ openContextMenu }
               carousel={ key === "lastSeriesRead" || key === "recentlyAdded" }
               focusUrl={ key === "lastSeriesRead" ? lastSeriesReadFocusUrl : undefined }
+              selectionMode={ selectionMode }
+              isSelected={ (publication) => selectedForExport.has(publication.url) }
+              onToggleSelect={ toggleSelected }
             />
           </Fragment>
         );
@@ -703,18 +760,26 @@ export default function Home() {
           setShelfModalState({ mode: "create", addBookUrl: bookUrl });
           setContextMenuState(null);
         } }
-        onExportNotes={ (publication) => {
+        onExportAnnotations={ (publication) => {
           setContextMenuState(null);
 
           const manifestUrl = getManifestUrlFromBookUrl(publication.url);
           if (!manifestUrl) return;
 
-          fetchNotesFromServer(manifestUrl).then((notes) => {
+          Promise.all([
+            fetchNotesFromServer(manifestUrl),
+            fetchHighlightsFromServer(manifestUrl),
+            fetchBookmarksFromServer(manifestUrl)
+          ]).then(([notes, highlights, bookmarks]) => {
             saveTextFile(
-              notesExportFilename(publication.title),
-              buildNotesMarkdown(publication.title, publication.author, notes)
+              annotationsExportFilename(publication.title),
+              buildAnnotationsMarkdown(publication.title, publication.author, notes, highlights, bookmarks)
             );
           });
+        } }
+        onEnterSelectionMode={ (publication) => {
+          setContextMenuState(null);
+          setSelectedForExport(new Map([[publication.url, publication]]));
         } }
         canRemoveFromContinueReading={
           !!contextMenuState &&

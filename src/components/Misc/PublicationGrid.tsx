@@ -168,6 +168,13 @@ export interface PublicationGridProps {
   // scrolled to the start -- used by the "Last Series Read" shelf so it opens already positioned on
   // the volume you were actually last reading rather than volume 1.
   focusUrl?: string;
+  // CLAUDE-ADDED: Multiselect for bulk Export (see the library's "Select" context-menu action,
+  // StatefulBookContextMenu). While true, a plain click toggles selection via onToggleSelect
+  // instead of the normal onSelect/navigation behavior above -- modifier-clicks and right-click
+  // still work as before so "open in new tab"/context menu aren't blocked by selection mode.
+  selectionMode?: boolean;
+  isSelected?: (publication: Publication) => boolean;
+  onToggleSelect?: (publication: Publication) => void;
 }
 
 export const PublicationGrid = ({
@@ -186,6 +193,9 @@ export const PublicationGrid = ({
   onContextMenu,
   carousel = false,
   focusUrl,
+  selectionMode = false,
+  isSelected,
+  onToggleSelect,
 }: PublicationGridProps) => {
   // CLAUDE-ADDED: Progress now comes from the server (see getBookProgress.ts). Only fetched here
   // when the caller hasn't already provided it via the progressByUrl prop.
@@ -335,6 +345,12 @@ export const PublicationGrid = ({
       key={ index }
       className={ classNames(publicationGridStyles.card, publication.isAudiobook && publicationGridStyles.cardAudiobook) }
       onClick={ (e) => {
+        if (selectionMode) {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onToggleSelect?.(publication);
+          return;
+        }
         if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
         onSelect(publication);
@@ -350,6 +366,31 @@ export const PublicationGrid = ({
       { /* CLAUDE-ADDED: Sits in the bottom-right corner, same corner .info slides up to cover on hover -- .progressRing has a higher z-index so the ring stays visible on top of it instead of being hidden. Only shown once the book has actual saved progress. */ }
       { progressByUrl[publication.url] !== undefined && (
         <ProgressRing percent={ progressByUrl[publication.url] } coverWidth={ cardWidth } />
+      ) }
+      { /* CLAUDE-ADDED: Multiselect's per-cover indicator, same top-end badge convention as the
+           Android app's own BookCoverCard. */ }
+      { selectionMode && isSelected?.(publication) && (
+        <span
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            width: 22,
+            height: 22,
+            borderRadius: "50%",
+            background: "var(--color-primary, #3366ff)",
+            color: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 14,
+            lineHeight: 1,
+            zIndex: 2
+          }}
+        >
+          ✓
+        </span>
       ) }
       <div className={ publicationGridStyles.info }>
         <h2 className={ publicationGridStyles.title }>

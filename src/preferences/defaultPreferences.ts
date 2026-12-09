@@ -351,7 +351,8 @@ export const defaultPreferences: ThPreferences<DefaultKeys> = createPreferences<
       ThSettingsKeys.spacingGroup,
       ThSettingsKeys.marginHorizontal,
       ThSettingsKeys.layout,
-      ThSettingsKeys.columns
+      ThSettingsKeys.columns,
+      ThSettingsKeys.progressionFormat
     ],
     fxlOrder: [
       ThSettingsKeys.theme,

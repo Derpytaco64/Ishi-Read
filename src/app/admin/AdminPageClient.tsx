@@ -41,6 +41,16 @@ interface AdminUser {
   // CLAUDE-ADDED: Whether any of this user's sessions was used in the last few minutes -- see
   // getActiveUserIds in next-lib/userData/auth.ts. Drives the status dot on their avatar below.
   isActive: boolean;
+  // CLAUDE-ADDED: Visibility tags this user holds (see visibilityTags.ts) -- undefined for a user
+  // never assigned any, same "treat as no tags" convention as the UserRecord field it mirrors.
+  tagIds?: string[];
+}
+
+// CLAUDE-ADDED: Mirrors VisibilityTag in next-lib/userData/visibilityTags.ts.
+interface VisibilityTag {
+  id: string;
+  name: string;
+  createdAt: number;
 }
 
 // CLAUDE-ADDED: Mirrors OrphanedDataReport/OrphanedUserData/OrphanedBook in
@@ -445,6 +455,238 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
       window.location.href = "/";
     }
   }, [isLoadingCurrentUser, currentUser]);
+
+  // CLAUDE-ADDED: Visibility tags (see visibilityTags.ts) -- the named tag roster, loaded once
+  // alongside the user list so both the per-user assignment UI below and the series/book
+  // restrictions section further down can offer the same checkbox list.
+  const [tags, setTags] = useState<VisibilityTag[]>([]);
+  const [isLoadingTags, setIsLoadingTags] = useState(true);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [newTagName, setNewTagName] = useState("");
+  const [isCreatingTag, setIsCreatingTag] = useState(false);
+  const [tagRenameId, setTagRenameId] = useState<string | null>(null);
+  const [tagRenameValue, setTagRenameValue] = useState("");
+  // CLAUDE-ADDED: Which user's inline tag-assignment checklist (if any) is currently open -- same
+  // one-at-a-time pattern as resetPasswordId above.
+  const [tagEditUserId, setTagEditUserId] = useState<string | null>(null);
+
+  const loadTags = async () => {
+    setIsLoadingTags(true);
+    setTagsError(null);
+    try {
+      const res = await fetch("/api/admin/visibility-tags");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTagsError(data?.error || "Failed to load tags");
+        return;
+      }
+      setTags(data.tags ?? []);
+    } catch (err) {
+      console.error("Failed to load tags:", err);
+      setTagsError("Failed to load tags");
+    } finally {
+      setIsLoadingTags(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!currentUser?.isAdmin) return;
+    loadTags();
+  }, [currentUser]);
+
+  const createTagSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newTagName.trim()) return;
+    setTagsError(null);
+    setIsCreatingTag(true);
+    try {
+      const res = await fetch("/api/admin/visibility-tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newTagName })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTagsError(data?.error || "Failed to create tag");
+        return;
+      }
+      setNewTagName("");
+      await loadTags();
+    } catch (err) {
+      console.error("Failed to create tag:", err);
+      setTagsError("Failed to create tag");
+    } finally {
+      setIsCreatingTag(false);
+    }
+  };
+
+  const renameTagSubmit = async (id: string) => {
+    if (!tagRenameValue.trim()) return;
+    setTagsError(null);
+    try {
+      const res = await fetch(`/api/admin/visibility-tags/${ id }`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: tagRenameValue })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTagsError(data?.error || "Failed to rename tag");
+        return;
+      }
+      setTagRenameId(null);
+      await loadTags();
+    } catch (err) {
+      console.error("Failed to rename tag:", err);
+      setTagsError("Failed to rename tag");
+    }
+  };
+
+  const deleteTagById = async (tag: VisibilityTag) => {
+    if (!window.confirm(`Delete the "${ tag.name }" tag? Any series/books or users it's currently assigned to will no longer be restricted/granted by it.`)) return;
+    setTagsError(null);
+    try {
+      const res = await fetch(`/api/admin/visibility-tags/${ tag.id }`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTagsError(data?.error || "Failed to delete tag");
+        return;
+      }
+      await loadTags();
+    } catch (err) {
+      console.error("Failed to delete tag:", err);
+      setTagsError("Failed to delete tag");
+    }
+  };
+
+  const toggleUserTag = async (user: AdminUser, tagId: string) => {
+    const current = user.tagIds ?? [];
+    const next = current.includes(tagId) ? current.filter((t) => t !== tagId) : [...current, tagId];
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${ user.id }`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tagIds: next })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setActionError(data?.error || "Failed to update user's tags");
+        return;
+      }
+      await loadUsers();
+    } catch (err) {
+      console.error("Failed to update user's tags:", err);
+      setActionError("Failed to update user's tags");
+    }
+  };
+
+  // CLAUDE-ADDED: Which series/books currently carry which visibility tags (see
+  // visibilityTags.ts's getAssignments) -- keyed the same way the /api/books filter reads it
+  // (seriesVisibilityKey/bookVisibilityKey), so this admin UI and that filter never disagree on
+  // what a given key means.
+  const [assignments, setAssignments] = useState<Record<string, string[]>>({});
+  const [isLoadingAssignments, setIsLoadingAssignments] = useState(true);
+  const [assignmentsError, setAssignmentsError] = useState<string | null>(null);
+  // CLAUDE-ADDED: The full, unfiltered library (this admin's own /api/books call always sees
+  // everything -- see that route's isAdmin bypass) -- loaded once to derive the series/standalone-
+  // book list this section lets an admin tag, same lazy-on-first-need pattern as
+  // libraryBooksForMigrate above.
+  const [restrictionBooks, setRestrictionBooks] = useState<Publication[] | null>(null);
+
+  const loadAssignments = async () => {
+    setIsLoadingAssignments(true);
+    setAssignmentsError(null);
+    try {
+      const res = await fetch("/api/admin/visibility-assignments");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAssignmentsError(data?.error || "Failed to load restrictions");
+        return;
+      }
+      setAssignments(data.assignments ?? {});
+    } catch (err) {
+      console.error("Failed to load restrictions:", err);
+      setAssignmentsError("Failed to load restrictions");
+    } finally {
+      setIsLoadingAssignments(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!currentUser?.isAdmin) return;
+    loadAssignments();
+    if (restrictionBooks === null) {
+      fetch("/api/books")
+        .then((res) => res.json())
+        .then((data) => setRestrictionBooks(data.books || []))
+        .catch((err) => {
+          console.error("Failed to load library for restrictions:", err);
+          setRestrictionBooks([]);
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser]);
+
+  const toggleAssignmentTag = async (targetKey: string, tagId: string) => {
+    const current = assignments[targetKey] ?? [];
+    const next = current.includes(tagId) ? current.filter((t) => t !== tagId) : [...current, tagId];
+    setAssignmentsError(null);
+    try {
+      const res = await fetch("/api/admin/visibility-assignments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetKey, tagIds: next })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAssignmentsError(data?.error || "Failed to update restriction");
+        return;
+      }
+      setAssignments((prev) => {
+        const copy = { ...prev };
+        if (next.length === 0) delete copy[targetKey];
+        else copy[targetKey] = next;
+        return copy;
+      });
+    } catch (err) {
+      console.error("Failed to update restriction:", err);
+      setAssignmentsError("Failed to update restriction");
+    }
+  };
+
+  // CLAUDE-ADDED: Mirrors visibilityTags.ts's own key formulas server-side -- kept identical so a
+  // key written here is the exact key /api/books' filter (and the server module) will look up.
+  const seriesVisibilityKey = (name: string, isAudiobook: boolean) => `series:${ name }::${ isAudiobook ? "audiobook" : "ebook" }`;
+  const bookVisibilityKey = (manifestUrl: string) => `book:${ manifestUrl }`;
+
+  // CLAUDE-ADDED: Groups the library into the same series slots StatefulSeriesView's overview
+  // shows (one per distinct name+isAudiobook pair), plus every book with no series of its own --
+  // those need their own individually-taggable row since seriesVisibilityKey has nothing to key
+  // off of for them.
+  const restrictionGroups = (() => {
+    if (!restrictionBooks) return { series: [] as { key: string; label: string }[], standalone: [] as { key: string; label: string }[] };
+
+    const seriesMap = new Map<string, string>();
+    const standalone: { key: string; label: string }[] = [];
+
+    for (const book of restrictionBooks) {
+      if (book.series?.name) {
+        const key = seriesVisibilityKey(book.series.name, !!book.isAudiobook);
+        if (!seriesMap.has(key)) {
+          seriesMap.set(key, `${ book.series.name }${ book.isAudiobook ? " (Audiobook)" : "" }`);
+        }
+      } else {
+        const manifestUrl = getManifestUrlFromBookUrl(book.url);
+        if (manifestUrl) standalone.push({ key: bookVisibilityKey(manifestUrl), label: book.title });
+      }
+    }
+
+    return {
+      series: Array.from(seriesMap, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label)),
+      standalone: standalone.sort((a, b) => a.label.localeCompare(b.label))
+    };
+  })();
 
   const createUser = async (e: FormEvent) => {
     e.preventDefault();
@@ -1271,6 +1513,13 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
                           >
                             Reset Password
                           </button>
+                          <button
+                            type="button"
+                            className={ styles.confirmButton }
+                            onClick={ () => setTagEditUserId(tagEditUserId === user.id ? null : user.id) }
+                          >
+                            Tags{ user.tagIds && user.tagIds.length > 0 ? ` (${ user.tagIds.length })` : "" }
+                          </button>
                           { isLocked && (
                             <button type="button" className={ styles.confirmButton } onClick={ () => unlockUser(user.id) }>
                               Unlock
@@ -1311,10 +1560,209 @@ export default function AdminPageClient({ initialLoginAccentColor, initialThemeM
                           </div>
                         </form>
                       ) }
+
+                      { /* CLAUDE-ADDED: Which visibility tags this user holds -- a series/book
+                           restricted to one of these becomes visible to them (see
+                           visibilityTags.ts's isVisibleToUser). Each checkbox PATCHes immediately,
+                           same as toggleAdmin/toggleDisabled above, rather than needing a separate
+                           Save step. */ }
+                      { tagEditUserId === user.id && (
+                        <div className={ styles.resetForm }>
+                          { tags.length === 0 ? (
+                            <p className={ styles.textSettingStatus }>No tags yet -- create one below in Visibility Tags.</p>
+                          ) : (
+                            tags.map((tag) => (
+                              <label key={ tag.id } style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={ (user.tagIds ?? []).includes(tag.id) }
+                                  onChange={ () => toggleUserTag(user, tag.id) }
+                                />
+                                { tag.name }
+                              </label>
+                            ))
+                          ) }
+                          <div className={ styles.rowActions }>
+                            <button type="button" className={ styles.confirmButton } onClick={ () => setTagEditUserId(null) }>Done</button>
+                          </div>
+                        </div>
+                      ) }
                     </li>
                   );
                 }) }
               </ul>
+            ) }
+          </DisclosurePanel>
+        </Disclosure>
+
+        { /* CLAUDE-ADDED: The named tag roster (see visibilityTags.ts) -- create/rename/delete
+             here, assign to users above (each user row's "Tags" button) and to series/books below. */ }
+        <Disclosure className={ styles.disclosure }>
+          <Heading className={ styles.disclosureHeading }>
+            <Button slot="trigger" className={ styles.disclosureTrigger }>
+              <span className={ styles.disclosureLabel }>Visibility Tags</span>
+              <ChevronDown aria-hidden="true" focusable="false" className={ styles.disclosureChevron } />
+            </Button>
+          </Heading>
+
+          <DisclosurePanel className={ styles.disclosurePanel }>
+            <p className={ styles.textSettingStatus }>
+              Restrict a series or book to one or more tags below, then grant a user access by
+              assigning them that same tag (in Users above). A series/book with no tags stays
+              visible to everyone, same as today.
+            </p>
+
+            { tagsError && <p className={ styles.textSettingStatusError }>{ tagsError }</p> }
+
+            { isLoadingTags ? (
+              <p className={ styles.textSettingStatus }>Loading…</p>
+            ) : (
+              <ul className={ styles.userList }>
+                { tags.map((tag) => (
+                  <li key={ tag.id } className={ styles.userRow }>
+                    <div className={ styles.userInfo }>
+                      { tagRenameId === tag.id ? (
+                        <input
+                          type="text"
+                          className={ styles.textSettingInput }
+                          value={ tagRenameValue }
+                          onChange={ (e) => setTagRenameValue(e.target.value) }
+                          aria-label="Tag name"
+                          autoFocus
+                        />
+                      ) : (
+                        <span className={ styles.userName }>{ tag.name }</span>
+                      ) }
+                    </div>
+                    <div className={ styles.rowActions }>
+                      { tagRenameId === tag.id ? (
+                        <>
+                          <button type="button" className={ styles.confirmButton } onClick={ () => setTagRenameId(null) }>Cancel</button>
+                          <button
+                            type="button"
+                            className={ classNames(styles.confirmButton, styles.confirmButtonPrimary) }
+                            onClick={ () => renameTagSubmit(tag.id) }
+                          >
+                            Save
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={ styles.confirmButton }
+                            onClick={ () => { setTagRenameId(tag.id); setTagRenameValue(tag.name); } }
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            className={ classNames(styles.confirmButton, styles.confirmButtonDanger) }
+                            onClick={ () => deleteTagById(tag) }
+                          >
+                            Delete
+                          </button>
+                        </>
+                      ) }
+                    </div>
+                  </li>
+                )) }
+              </ul>
+            ) }
+
+            <form className={ styles.resetForm } onSubmit={ createTagSubmit }>
+              <input
+                type="text"
+                className={ styles.textSettingInput }
+                placeholder="New tag name"
+                value={ newTagName }
+                onChange={ (e) => setNewTagName(e.target.value) }
+              />
+              <button
+                type="submit"
+                className={ classNames(styles.confirmButton, styles.confirmButtonPrimary) }
+                disabled={ isCreatingTag || !newTagName.trim() }
+              >
+                { isCreatingTag ? "Creating…" : "Create Tag" }
+              </button>
+            </form>
+          </DisclosurePanel>
+        </Disclosure>
+
+        { /* CLAUDE-ADDED: Which series/books are restricted to which tags -- /api/books' GET
+             filters against exactly these assignments (keyed the same way, see
+             seriesVisibilityKey/bookVisibilityKey above) for any non-admin user. */ }
+        <Disclosure className={ styles.disclosure }>
+          <Heading className={ styles.disclosureHeading }>
+            <Button slot="trigger" className={ styles.disclosureTrigger }>
+              <span className={ styles.disclosureLabel }>Series &amp; Book Restrictions</span>
+              <ChevronDown aria-hidden="true" focusable="false" className={ styles.disclosureChevron } />
+            </Button>
+          </Heading>
+
+          <DisclosurePanel className={ styles.disclosurePanel }>
+            { assignmentsError && <p className={ styles.textSettingStatusError }>{ assignmentsError }</p> }
+
+            { (isLoadingAssignments || restrictionBooks === null) ? (
+              <p className={ styles.textSettingStatus }>Loading…</p>
+            ) : tags.length === 0 ? (
+              <p className={ styles.textSettingStatus }>Create a tag above first, then come back here to restrict a series or book to it.</p>
+            ) : (
+              <>
+                { restrictionGroups.series.length > 0 && (
+                  <>
+                    <h3 className={ styles.disclosureLabel }>Series</h3>
+                    <ul className={ styles.userList }>
+                      { restrictionGroups.series.map((group) => (
+                        <li key={ group.key } className={ styles.userRow }>
+                          <div className={ styles.userInfo }>
+                            <span className={ styles.userName }>{ group.label }</span>
+                          </div>
+                          <div className={ styles.rowActions } style={{ flexWrap: "wrap" }}>
+                            { tags.map((tag) => (
+                              <label key={ tag.id } style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={ (assignments[group.key] ?? []).includes(tag.id) }
+                                  onChange={ () => toggleAssignmentTag(group.key, tag.id) }
+                                />
+                                { tag.name }
+                              </label>
+                            )) }
+                          </div>
+                        </li>
+                      )) }
+                    </ul>
+                  </>
+                ) }
+
+                { restrictionGroups.standalone.length > 0 && (
+                  <>
+                    <h3 className={ styles.disclosureLabel }>Books without a series</h3>
+                    <ul className={ styles.userList }>
+                      { restrictionGroups.standalone.map((group) => (
+                        <li key={ group.key } className={ styles.userRow }>
+                          <div className={ styles.userInfo }>
+                            <span className={ styles.userName }>{ group.label }</span>
+                          </div>
+                          <div className={ styles.rowActions } style={{ flexWrap: "wrap" }}>
+                            { tags.map((tag) => (
+                              <label key={ tag.id } style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={ (assignments[group.key] ?? []).includes(tag.id) }
+                                  onChange={ () => toggleAssignmentTag(group.key, tag.id) }
+                                />
+                                { tag.name }
+                              </label>
+                            )) }
+                          </div>
+                        </li>
+                      )) }
+                    </ul>
+                  </>
+                ) }
+              </>
             ) }
           </DisclosurePanel>
         </Disclosure>

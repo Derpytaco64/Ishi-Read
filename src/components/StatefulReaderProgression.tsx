@@ -16,6 +16,7 @@ import { useIsScroll } from "@/hooks";
 
 import { makeBreakpointsMap } from "@/core/Helpers/breakpointsMap";
 import { getBestMatchingProgressionFormat } from "@/core/Helpers/progressionFormat";
+import { findChapterRelativePage } from "@/helpers/exactPageLocator";
 
 import classNames from "classnames";
 
@@ -31,6 +32,7 @@ const SCROLL_INCOMPATIBLE_FORMATS = new Set<ThProgressionFormat>([
   ThProgressionFormat.positionsPercentOfTotal,
   ThProgressionFormat.positionsLeft,
   ThProgressionFormat.readingOrderIndex,
+  ThProgressionFormat.chapterPositionsPercentOfTotal,
 ]);
 
 export const StatefulReaderProgression = ({ 
@@ -223,6 +225,20 @@ export const StatefulReaderProgression = ({
           });
         }
         break;
+
+      case ThProgressionFormat.chapterPositionsPercentOfTotal: {
+        if (effectivePositions.length > 0 && exactPageCount?.resourcePages) {
+          const chapterPages = effectivePositions.map((p) => findChapterRelativePage(exactPageCount.resourcePages, p));
+          if (chapterPages.every((cp): cp is { chapterPage: number; chapterTotal: number } => !!cp)) {
+            text = t("reader.progression.xOfY.descriptive", {
+              x: formatPositions(chapterPages.map((cp) => cp.chapterPage)),
+              y: chapterPages[0]!.chapterTotal,
+              z: `${ effectivePercentage }%`
+            });
+          }
+        }
+        break;
+      }
     }
     
     return text;

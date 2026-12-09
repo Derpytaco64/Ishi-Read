@@ -167,6 +167,11 @@ const StatefulReaderInner = ({ publication, localDataKey, positionStorage, conta
 
   const profile = useAppSelector(state => state.reader.profile);
   const isFXL = useAppSelector(state => state.publication.isFXL);
+  // CLAUDE-ADDED: User-selectable override from the Settings panel's "Page Count Display" control
+  // (StatefulProgressionFormat) -- undefined means "use the developer-configured default" below.
+  const progressionFormatOverride = useAppSelector(state =>
+    isFXL ? state.theming.progressionFormat.fxl : state.theming.progressionFormat.reflow
+  );
   const isRTL = useAppSelector(state => state.publication.isRTL);
   const positionsList = useAppSelector(state => state.publication.positionsList);
   const fontLanguage = useAppSelector(state => state.publication.fontLanguage);
@@ -1185,14 +1190,17 @@ const StatefulReaderInner = ({ publication, localDataKey, positionStorage, conta
           <StatefulReaderFooter 
             layout={ layoutUI } 
             progressionFormatPref={
-              isFXL 
-                ? preferences.theming.progression?.format?.fxl 
-                : preferences.theming.progression?.format?.reflow
+              progressionFormatOverride
+                ? undefined
+                : (isFXL
+                  ? preferences.theming.progression?.format?.fxl
+                  : preferences.theming.progression?.format?.reflow)
             }
             progressionFormatFallback={
-              isFXL 
+              progressionFormatOverride ||
+              (isFXL
                 ? ThProgressionFormat.readingOrderIndex
-                : ThProgressionFormat.resourceProgression
+                : ThProgressionFormat.resourceProgression)
             }
           />
         </div>

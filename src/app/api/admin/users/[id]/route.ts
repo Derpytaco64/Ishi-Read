@@ -18,7 +18,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
-  const patch: { username?: string; name?: string; isAdmin?: boolean; disabled?: boolean } = {};
+  const patch: { username?: string; name?: string; isAdmin?: boolean; disabled?: boolean; tagIds?: string[] } = {};
 
   if (body?.username !== undefined) {
     if (typeof body.username !== "string" || !USERNAME_PATTERN.test(body.username.trim())) {
@@ -55,6 +55,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "You can't disable your own account" }, { status: 400 });
     }
     patch.disabled = body.disabled;
+  }
+  if (body?.tagIds !== undefined) {
+    if (!Array.isArray(body.tagIds) || !body.tagIds.every((t: unknown) => typeof t === "string")) {
+      return NextResponse.json({ error: "tagIds must be an array of strings" }, { status: 400 });
+    }
+    patch.tagIds = body.tagIds;
   }
 
   try {

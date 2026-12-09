@@ -2,7 +2,7 @@ import { createSlice } from "@reduxjs/toolkit";
 
 import { ThColorScheme } from "@/core/Hooks/useColorScheme";
 import { ThContrast } from "@/core/Hooks/useContrast";
-import { ThBreakpoints } from "@/preferences/models";
+import { ThBreakpoints, ThProgressionFormat } from "@/preferences/models";
 
 export interface ThemeStateObject {
   reflow?: string;
@@ -18,10 +18,28 @@ export interface ThemeStateChangePayload {
   }
 }
 
+// CLAUDE-ADDED: The user's own override of the position-indicator format, one choice per profile --
+// undefined (the default for all three) means "use the developer-configured default" (see
+// StatefulReader.tsx's progressionFormatPref), same "unset = fall back" convention as ThemeStateObject.
+export interface ProgressionFormatStateObject {
+  reflow?: ThProgressionFormat;
+  fxl?: ThProgressionFormat;
+  webPub?: ThProgressionFormat;
+}
+
+export interface ProgressionFormatStateChangePayload {
+  type: string;
+  payload: {
+    key: "reflow" | "fxl" | "webPub";
+    value?: ThProgressionFormat;
+  }
+}
+
 export interface ThemeReducerState {
   monochrome: boolean;
   colorScheme: ThColorScheme;
   theme: ThemeStateObject;
+  progressionFormat: ProgressionFormatStateObject;
   prefersReducedMotion: boolean;
   prefersReducedTransparency: boolean;
   prefersContrast: ThContrast;
@@ -30,8 +48,9 @@ export interface ThemeReducerState {
   containerBreakpoint?: ThBreakpoints;
 }
 
-// CLAUDE-ADDED: Exported so store.ts can merge this in behind a persisted `theme` choice on boot --
-// see buildPersistedState's comment for why only `theme` is ever persisted, not the rest of this slice.
+// CLAUDE-ADDED: Exported so store.ts can merge this in behind a persisted `theme`/`progressionFormat`
+// choice on boot -- see buildPersistedState's comment for why only those are ever persisted, not the
+// rest of this slice.
 export const initialState: ThemeReducerState = {
   monochrome: false,
   colorScheme: ThColorScheme.light,
@@ -40,10 +59,11 @@ export const initialState: ThemeReducerState = {
     fxl: "auto",
     audio: "auto"
   },
+  progressionFormat: {},
   prefersReducedMotion: false,
-  prefersReducedTransparency: false, 
+  prefersReducedTransparency: false,
   prefersContrast: ThContrast.none,
-  forcedColors: false, 
+  forcedColors: false,
   breakpoint: undefined,
   containerBreakpoint: undefined
 }
@@ -60,6 +80,9 @@ export const themeSlice = createSlice({
     },
     setTheme: (state, action: ThemeStateChangePayload) => {
       state.theme[action.payload.key] = action.payload.value || "auto"
+    },
+    setProgressionFormat: (state, action: ProgressionFormatStateChangePayload) => {
+      state.progressionFormat[action.payload.key] = action.payload.value
     },
     setReducedMotion: (state, action) => {
       state.prefersReducedMotion = action.payload
@@ -87,7 +110,8 @@ export const {
   setMonochrome,
   setColorScheme,
   setTheme,
-  setReducedMotion, 
+  setProgressionFormat,
+  setReducedMotion,
   setReducedTransparency, 
   setContrast, 
   setForcedColors, 

@@ -30,6 +30,7 @@ export interface ThSettingsRadioPref<T extends string> {
 
 export enum ThSettingsKeys {
   columns = "columns",
+  progressionFormat = "progressionFormat",
   fontFamily = "fontFamily",
   fontWeight = "fontWeight",
   hyphens = "hyphens",

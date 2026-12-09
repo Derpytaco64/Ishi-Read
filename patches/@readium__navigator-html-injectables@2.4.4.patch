@@ -2,7 +2,17 @@ diff --git a/dist/index.js b/dist/index.js
 index de1896a9..fe1f7ab2 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3530,8 +3530,23 @@ const F = class F extends K {
+@@ -2348,7 +2348,8 @@ class DecorationGroup {
+             style="${[
+      `background-color: ${t.decoration?.style?.tint ?? pe} !important`,
+      //"opacity: 0.3 !important",
+      `mix-blend-mode: ${p ? "exclusion" : "multiply"} !important`,
+      "opacity: 1 !important",
+-      "box-sizing: border-box !important"
++      "box-sizing: border-box !important",
++      "z-index: -1 !important"
+    ].join("; ")}"
+@@ -3530,8 +3531,23 @@ const F = class F extends K {
        const s = e.getRangeAt(0)?.getClientRects();
        if (!s || s.length === 0)
          return;
@@ -46,13 +56,27 @@ index 1699ded1..e92f6d07 100644
 +++ b/src/modules/Decorator.ts
 @@ -261,7 +261,6 @@ class DecorationGroup {
          // TODO more styles logic
- 
+
          const isDarkMode = this.getCurrentDarkMode();
 -
          template.innerHTML = `
          <div
              data-readium="true"
-@@ -408,6 +407,7 @@ export class Decorator extends Module {
+@@ -268,8 +267,12 @@ class DecorationGroup {
+             class="readium-highlight"
+             style="${[
+                 `background-color: ${item.decoration?.style?.tint ?? DEFAULT_HIGHLIGHT_COLOR} !important`,
+                 //"opacity: 0.3 !important",
+                 `mix-blend-mode: ${isDarkMode ? "exclusion" : "multiply"} !important`,
+                 "opacity: 1 !important",
+-                "box-sizing: border-box !important"
++                "box-sizing: border-box !important",
++                // CLAUDE-ADDED: negative z-index puts this box behind the in-flow text content of
++                // its stacking context instead of above it -- without this, the only thing keeping
++                // text legible under a highlight is the mix-blend-mode above.
++                "z-index: -1 !important"
+             ].join("; ")}"
+@@ -408,6 +411,7 @@ export class Decorator extends Module {
          this.groups.clear();
      }
  

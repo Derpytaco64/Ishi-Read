@@ -89,6 +89,7 @@ export enum ThProgressionFormat {
   readingOrderIndex = "readingOrderIndex",              // x of y
   resourceProgression = "resourceProgression",          // x%
   progressionOfResource = "progressionOfResource",      // x% of y
+  chapterPositionsPercentOfTotal = "chapterPositionsPercentOfTotal", // chapter x-y of z (book %)
   none = "none"                                         // nothing displayed
 }
 

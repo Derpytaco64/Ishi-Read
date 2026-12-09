@@ -68,3 +68,20 @@ export const findExactPageForLocator = (
 
   return entry.before + pageWithinResource;
 };
+
+// CLAUDE-ADDED: Given a book-wide exact page number, finds how far into its own chapter/resource
+// that page is (1-indexed) and how many pages that chapter spans -- powers the
+// chapterPositionsPercentOfTotal progression format, which shows a chapter-relative page number
+// instead of the book-wide one. Null if the page doesn't land in any resource (shouldn't normally
+// happen for a valid in-range page).
+export const findChapterRelativePage = (
+  resourcePages: ExactPageResourceEntry[] | null | undefined,
+  absolutePage: number
+): { chapterPage: number; chapterTotal: number } | null => {
+  if (!resourcePages || resourcePages.length === 0) return null;
+
+  const entry = resourcePages.find((r) => r.pages > 0 && absolutePage > r.before && absolutePage <= r.before + r.pages);
+  if (!entry) return null;
+
+  return { chapterPage: absolutePage - entry.before, chapterTotal: entry.pages };
+};

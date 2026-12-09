@@ -25,6 +25,9 @@ import { openImageOverlay } from "@/lib/imageOverlayReducer";
 import { getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
 import { fetchPositionFromServer } from "@/lib/userData/positionApi";
 import { fetchReadingTimeFromServer } from "@/lib/userData/readingTimeApi";
+import { fetchDailyReadingHistoryFromServer } from "@/lib/userData/dailyReadingHistoryApi";
+import { DailyReadingBucket } from "@/lib/userData/readingTimeTypes";
+import { DailyHistoryRows } from "@/components/Actions/ReadingTimer/StatefulReadingTimerContainer";
 import { fetchWordCountFromServer } from "@/lib/userData/wordCountApi";
 import { fetchPageCountFromServer } from "@/lib/userData/pageCountApi";
 import { fetchGlobalReadingSpeedSamplesFromServer } from "@/lib/userData/readingSpeedApi";
@@ -127,6 +130,11 @@ interface ReadingStats {
   // tab (StatefulReadingTimerContainer's sortedCompletedReadTimes), so this section can offer the
   // same delete-any-past-run affordance without needing to enter the reader for it.
   completedReadTimes: StoredCompletedReadTime[];
+  // CLAUDE-ADDED: The *current*, not-yet-completed read's daily activity -- same buckets the
+  // reader's own Timer tab shows for its open period (see StatefulReadingTimerContainer), surfaced
+  // here too so recent activity on the book someone's actually in the middle of doesn't require
+  // opening the reader just to see it.
+  dailyHistory: DailyReadingBucket[];
 }
 
 // CLAUDE-ADDED: Merges highlights/bookmarks/notes into one list, same union AnnotationListEntry
@@ -295,8 +303,9 @@ export const StatefulBookSheet = ({
       fetchCompletedReadTimesFromServer(manifestUrl),
       fetchHighlightsFromServer(manifestUrl),
       fetchBookmarksFromServer(manifestUrl),
-      fetchNotesFromServer(manifestUrl)
-    ]).then(([locator, totalSeconds, wordCount, speedSamples, completedReadTimes, highlights, bookmarks, notes]) => {
+      fetchNotesFromServer(manifestUrl),
+      fetchDailyReadingHistoryFromServer(manifestUrl)
+    ]).then(([locator, totalSeconds, wordCount, speedSamples, completedReadTimes, highlights, bookmarks, notes, dailyHistory]) => {
       if (cancelled) return;
 
       const totalProgression = locator?.locations.totalProgression;
@@ -316,7 +325,7 @@ export const StatefulBookSheet = ({
       // order) is what actually determines recency.
       const sortedCompletedReadTimes = [...completedReadTimes].sort((a, b) => b.completedAt - a.completedAt);
 
-      setReadingStats({ percent, totalSeconds, wpm, secondsLeft, completedReadTimes: sortedCompletedReadTimes });
+      setReadingStats({ percent, totalSeconds, wpm, secondsLeft, completedReadTimes: sortedCompletedReadTimes, dailyHistory });
 
       // CLAUDE-ADDED: Same deserialize-and-drop-unparseable-entries pattern as
       // StatefulAnnotationsContainer.tsx's own `entries` memo (the reader's interactive panel this
@@ -990,6 +999,17 @@ export const StatefulBookSheet = ({
                   ) }
                 </DisclosurePanel>
               </Disclosure>
+            ) }
+
+            { /* CLAUDE-ADDED: The current, not-yet-completed read's daily activity -- same rows the
+                 reader's own Timer tab shows for its open period, surfaced here so recent activity
+                 doesn't require opening the reader just to see it (see dailyHistory in the effect
+                 above). Distinct from Completed Reads below: this is the period still in progress. */ }
+            { readingStats && readingStats.dailyHistory.length > 0 && (
+              <div>
+                <h3 className={ styles.descriptionHeading }>Recent Reading Activity</h3>
+                <DailyHistoryRows buckets={ readingStats.dailyHistory } units={ READING_TIME_UNITS } />
+              </div>
             ) }
 
             { /* CLAUDE-ADDED: Every past run from the reader's own Completed tab (see

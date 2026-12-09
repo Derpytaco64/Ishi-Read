@@ -29,7 +29,11 @@ export interface StatefulBookContextMenuProps {
   onRemoveFromShelf: (shelfId: string, bookUrl: string) => void;
   onGoToSeries: (publication: Publication) => void;
   onCreateShelf: (bookUrl: string) => void;
-  onExportNotes: (publication: Publication) => void;
+  onExportAnnotations: (publication: Publication) => void;
+  // CLAUDE-ADDED: Entry point into multiselect (see PublicationGrid's selectionMode) -- seeds
+  // selection with just this book rather than replacing right-click outright, so a normal
+  // right-click still opens this same per-book menu.
+  onEnterSelectionMode: (publication: Publication) => void;
   // CLAUDE-ADDED: Whether the right-clicked book is currently showing in the Continue Reading shelf
   // -- computed in page.tsx (it has progressByUrl and the dismissed-books map, neither of which this
   // component otherwise receives) rather than re-derived here, so there's exactly one place that
@@ -50,7 +54,8 @@ export const StatefulBookContextMenu = ({
   onRemoveFromShelf,
   onGoToSeries,
   onCreateShelf,
-  onExportNotes,
+  onExportAnnotations,
+  onEnterSelectionMode,
   canRemoveFromContinueReading,
   onRemoveFromContinueReading,
   onOpenChange
@@ -77,9 +82,16 @@ export const StatefulBookContextMenu = ({
 
           <MenuItem
             className={ styles.menuItem }
-            onAction={ () => onExportNotes(state.publication) }
+            onAction={ () => onExportAnnotations(state.publication) }
           >
-            Export Notes
+            Export Annotations
+          </MenuItem>
+
+          <MenuItem
+            className={ styles.menuItem }
+            onAction={ () => onEnterSelectionMode(state.publication) }
+          >
+            Select
           </MenuItem>
 
           <SubmenuTrigger>

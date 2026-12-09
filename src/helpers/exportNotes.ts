@@ -1,30 +1,64 @@
 import { Locator } from "@readium/shared";
 
-import { StoredNote } from "@/lib/userData/annotationTypes";
+import { StoredBookmark, StoredHighlight, StoredNote } from "@/lib/userData/annotationTypes";
 import { formatTimestamp } from "@/components/Actions/Annotations/helpers/formatTimestamp";
 
-// CLAUDE-ADDED: Powers the library's book-cover context menu "Export Notes" action -- builds a single
-// markdown document from a book's notes, oldest first (their actual writing order), each with its
-// timestamp and the passage it was attached to (if any). note.text is itself markdown (see
-// NoteOverlay.tsx) so it's embedded as-is rather than escaped.
-export function buildNotesMarkdown(title: string, author: string, notes: StoredNote[]): string {
-  const sorted = [...notes].sort((a, b) => a.createdAt - b.createdAt);
+// CLAUDE-ADDED: Powers the library's book-cover context menu "Export Annotations" action -- builds
+// a single markdown document combining a book's notes, highlights, and bookmarks, oldest first
+// (their actual writing order), each with its timestamp and the passage it was attached to (if
+// any). note.text is itself markdown (see NoteOverlay.tsx) so it's embedded as-is rather than
+// escaped.
+export function buildAnnotationsMarkdown(
+  title: string,
+  author: string,
+  notes: StoredNote[],
+  highlights: StoredHighlight[] = [],
+  bookmarks: StoredBookmark[] = []
+): string {
+  const quoteOf = (locator: unknown) => Locator.deserialize(locator)?.text?.highlight;
+
+  type Entry = { createdAt: number; kind: string; detail?: string; chapterTitle?: string; quote?: string; body?: string };
+
+  const entries: Entry[] = [
+    ...notes.map((note) => ({
+      createdAt: note.createdAt,
+      kind: "Note",
+      chapterTitle: note.chapterTitle,
+      quote: quoteOf(note.locator),
+      body: note.text
+    })),
+    ...highlights.map((highlight) => ({
+      createdAt: highlight.createdAt,
+      kind: "Highlight",
+      detail: highlight.color,
+      chapterTitle: highlight.chapterTitle,
+      quote: quoteOf(highlight.locator)
+    })),
+    ...bookmarks.map((bookmark) => ({
+      createdAt: bookmark.createdAt,
+      kind: "Bookmark",
+      chapterTitle: bookmark.chapterTitle,
+      quote: quoteOf(bookmark.locator)
+    }))
+  ].sort((a, b) => a.createdAt - b.createdAt);
 
   const header = `# ${ title }\n${ author ? `*by ${ author }*\n` : "" }`;
 
-  if (sorted.length === 0) {
-    return `${ header }\n_No notes yet._\n`;
+  if (entries.length === 0) {
+    return `${ header }\n_No annotations yet._\n`;
   }
 
-  const sections = sorted.map((note, index) => {
-    const locator = Locator.deserialize(note.locator);
-    const quote = locator?.text?.highlight;
+  const counts: Record<string, number> = {};
+
+  const sections = entries.map((entry) => {
+    const n = (counts[entry.kind] ?? 0) + 1;
+    counts[entry.kind] = n;
 
     const parts = [
-      `## Note ${ index + 1 } — ${ formatTimestamp(note.createdAt) }`,
-      ...(note.chapterTitle ? [`*${ note.chapterTitle }*`] : []),
-      ...(quote ? [`> ${ quote }`] : []),
-      note.text
+      `## ${ entry.kind } ${ n }${ entry.detail ? ` (${ entry.detail })` : "" } — ${ formatTimestamp(entry.createdAt) }`,
+      ...(entry.chapterTitle ? [`*${ entry.chapterTitle }*`] : []),
+      ...(entry.quote ? [`> ${ entry.quote }`] : []),
+      ...(entry.body ? [entry.body] : [])
     ];
 
     return parts.join("\n\n");
@@ -35,9 +69,9 @@ export function buildNotesMarkdown(title: string, author: string, notes: StoredN
 
 // CLAUDE-ADDED: Keeps the export filename filesystem-safe across OSes without mangling the title
 // past recognition.
-export function notesExportFilename(title: string): string {
+export function annotationsExportFilename(title: string): string {
   const safeTitle = title.trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
-  return `${ safeTitle || "Untitled" } - Notes.md`;
+  return `${ safeTitle || "Untitled" } - Annotations.md`;
 }
 
 // CLAUDE-ADDED: Standard Blob + temporary-anchor recipe for a client-side "save as" download.
@@ -81,7 +115,7 @@ declare global {
   }
 }
 
-// CLAUDE-ADDED: Export Notes should ask where to save every time, not silently land in the
+// CLAUDE-ADDED: Export Annotations should ask where to save every time, not silently land in the
 // downloads folder -- showSaveFilePicker() is the only web-platform way to force that "Save As"
 // dialog regardless of the browser's own download settings. Falls back to the old anchor-download
 // (no prompt) on browsers that don't support it yet (Firefox, Safari) -- there's no way to force a

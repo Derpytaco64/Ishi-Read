@@ -49,6 +49,12 @@ export interface UserRecord {
   anilistAccessToken: string | null;
   anilistUserId: number | null;
   anilistScoreFormat: string | null;
+  // CLAUDE-ADDED: Discord-role-style access tags (see visibilityTags.ts) -- a user sees a series/
+  // book that's been restricted to one or more tags only if they hold at least one of them.
+  // Optional/undefined (not defaulted to []) so existing users.json entries from before this field
+  // existed round-trip through readUsers/writeUsers completely unchanged until explicitly edited;
+  // treat as "no tags" (readVisibilityTagIds below) wherever it's read, never assume it's an array.
+  tagIds?: string[];
 }
 
 export type PublicUser = Pick<UserRecord, "id" | "username" | "name" | "isAdmin" | "anilistScoreFormat"> & {
@@ -435,7 +441,7 @@ export function createUser(input: { username: string; name: string; password?: s
   return user;
 }
 
-export function updateUser(userId: string, patch: { username?: string; name?: string; isAdmin?: boolean; disabled?: boolean }): UserRecord {
+export function updateUser(userId: string, patch: { username?: string; name?: string; isAdmin?: boolean; disabled?: boolean; tagIds?: string[] }): UserRecord {
   const users = readUsers();
   const user = users.find((u) => u.id === userId);
   if (!user) throw new Error("User not found");
@@ -467,6 +473,9 @@ export function updateUser(userId: string, patch: { username?: string; name?: st
     // session to expire (up to 30 days) -- same "resistant to breaches" bar as adminResetPassword's
     // destroyAllSessionsForUser call.
     if (patch.disabled) destroyAllSessionsForUser(userId);
+  }
+  if (patch.tagIds !== undefined) {
+    user.tagIds = patch.tagIds;
   }
 
   writeUsers(users);

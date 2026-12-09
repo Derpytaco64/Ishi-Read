@@ -244,7 +244,7 @@ const buildPersistedState = (state: any, externalReducers: Record<string, Extern
   // StatefulReaderWrapper.tsx), so persisting them was pure churn: every OS dark-mode flip or window
   // resize re-saved (and re-uploaded) the whole settings blob for a value that gets overwritten again
   // on the very next load anyway. Only the actual choice is worth keeping.
-  if (state.theming) stateToPersist.theming = { theme: state.theming.theme };
+  if (state.theming) stateToPersist.theming = { theme: state.theming.theme, progressionFormat: state.theming.progressionFormat };
   if (state.preferences) stateToPersist.preferences = state.preferences;
   if (state.globalPreferences) stateToPersist.globalPreferences = state.globalPreferences;
   if (state.webPubSettings) stateToPersist.webPubSettings = state.webPubSettings;
@@ -331,11 +331,18 @@ export const makeStore = (storageKey?: string, externalReducers: Record<string, 
   // they're liable to be stale (e.g. an OS dark-mode flip since the last save) until useTheming's
   // onXChange callbacks redetect and correct them moments later anyway.
   const persistedTheme = persistedState.theming?.theme;
+  const persistedProgressionFormat = persistedState.theming?.progressionFormat;
 
   const preloadedState: any = {
     actions: persistedState.actions,
     settings: persistedState.settings,
-    theming: persistedTheme ? { ...themeInitialState, theme: persistedTheme } : undefined,
+    theming: (persistedTheme || persistedProgressionFormat)
+      ? {
+        ...themeInitialState,
+        ...(persistedTheme ? { theme: persistedTheme } : {}),
+        ...(persistedProgressionFormat ? { progressionFormat: persistedProgressionFormat } : {})
+      }
+      : undefined,
     preferences: persistedState.preferences,
     globalPreferences: persistedState.globalPreferences,
     webPubSettings: persistedState.webPubSettings,

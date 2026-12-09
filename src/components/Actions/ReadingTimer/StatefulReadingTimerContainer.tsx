@@ -44,7 +44,7 @@ const TABS: ReadingTimerTab[] = ["timer", "completed"];
 // days. Newest first, matching the screenshot this was modeled on. wpm is computed from the bucket's
 // raw seconds/words here rather than stored pre-computed (see DailyReadingBucket), same reasoning as
 // computeCurrentWpm deriving its rate from raw sample deltas instead of storing one.
-const DailyHistoryRows = ({ buckets, units }: { buckets: DailyReadingBucket[]; units: ReadingTimeUnitLabels }) => {
+export const DailyHistoryRows = ({ buckets, units }: { buckets: DailyReadingBucket[]; units: ReadingTimeUnitLabels }) => {
   const { t } = useI18n();
 
   if (buckets.length === 0) return null;
