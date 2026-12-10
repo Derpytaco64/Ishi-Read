@@ -387,9 +387,15 @@ export default function Home() {
 
   const fetchMyLibrary = async () => {
     try {
-      const res = await fetch("/api/books");
+      const res = await fetch("/api/books", { cache: "no-store" });
       const data = await res.json();
-      setMyLibraryBooks(data.books || []);
+      const books: DynamicBook[] = data.books || [];
+      // CLAUDE-ADDED: Keep the previous array's identity when the payload is byte-for-byte the same
+      // as what's already rendered. Every shelf's progress fetch, and PublicationGrid's carousel
+      // focus/scroll effects, key off this array's identity -- handing them a fresh-but-identical
+      // array on each refresh below would re-fetch progress for the whole library and re-run those
+      // effects for nothing. Comparing the serialized payload is cheap next to the request itself.
+      setMyLibraryBooks((prev) => JSON.stringify(prev) === JSON.stringify(books) ? prev : books);
     } catch (error) {
       console.error("Error fetching library books:", error);
     }
@@ -397,6 +403,36 @@ export default function Home() {
 
   useEffect(() => {
     fetchMyLibrary();
+  }, []);
+
+  // CLAUDE-ADDED: The two "last read"-derived shelves (Continue Reading, Last Series Read) are only
+  // ever as fresh as the fetch above, and lastReadAt isn't a stored field -- it's the position
+  // file's mtime (see api/books/route.ts's getLastReadAt), so it moves every time *anything* reads
+  // a book: this tab, a second tab, another device, the Android app. Fetching once on mount meant a
+  // home page that stayed open across a reading session kept deriving its shelves from the snapshot
+  // it took when it mounted, so "Last Series Read" went on showing whatever series was most recent
+  // back then -- the most visible symptom, since that shelf swaps its entire contents when the
+  // winning series changes, while Continue Reading often just reorders books already on it.
+  //
+  // visibilitychange covers coming back to this tab; pageshow with persisted set covers the browser
+  // restoring the page from the back/forward cache, which skips mount effects entirely (the reader
+  // has no in-app "back to library" control, so browser Back is the normal way out of a book).
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") fetchMyLibrary();
+    };
+
+    const refreshOnRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) fetchMyLibrary();
+    };
+
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("pageshow", refreshOnRestore);
+
+    return () => {
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("pageshow", refreshOnRestore);
+    };
   }, []);
 
   // CLAUDE-ADDED: Reading progress, fetched once here and handed down to every shelf's
