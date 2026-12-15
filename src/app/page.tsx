@@ -32,7 +32,7 @@ import { useOfflineDownloadQueue } from "@/offline/useOfflineDownloadQueue";
 import { cancelAllDownloads, enqueueDownloads, isQueuedOrActive } from "@/offline/offlineDownloadQueue";
 import { deleteOfflineAudiobook } from "@/offline/offlineBookStore";
 import { formatBytes } from "@/helpers/formatBytes";
-import { prefetchLibraryForOffline, prefetchReaderRoutes } from "@/offline/libraryPrefetch";
+import { prefetchAppShell, prefetchLibraryForOffline, prefetchReaderRoutes } from "@/offline/libraryPrefetch";
 import { ACTIVE_SHELF_ID_STORAGE_KEY, ShelfModalState } from "./customShelves";
 import {
   DEFAULT_SHELF_ORDER,
@@ -529,6 +529,19 @@ export default function Home() {
   //
   // myLibraryBooks keeps its array identity when a refresh returns an identical payload (see
   // fetchMyLibrary), so this re-runs on a real library change rather than on every poll.
+  // CLAUDE-ADDED: Re-warms the cached shell and its scripts on each online launch. Chunk filenames
+  // are content-hashed, so every deploy invalidates the whole previously-cached set at once --
+  // without this the installed app can be left holding a cached document whose scripts no longer
+  // exist on the server, which fails offline in the least diagnosable way possible (blank page, or
+  // a client-side exception during hydration, with the page itself apparently cached fine).
+  useEffect(() => {
+    if (!isStandalone || !isOnline) return;
+
+    const controller = new AbortController();
+    prefetchAppShell(controller.signal);
+    return () => controller.abort();
+  }, [isStandalone, isOnline]);
+
   useEffect(() => {
     if (!isStandalone || !isOnline || myLibraryBooks.length === 0) return;
 

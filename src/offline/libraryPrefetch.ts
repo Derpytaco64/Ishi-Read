@@ -22,6 +22,22 @@ import { getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
 // JavaScript served as the worker, so it can't import from here.
 const OFFLINE_CACHE = "ishi-read-offline-v1";
 const PAGES_CACHE = "ishi-read-pages-v1";
+const STATIC_CACHE = "ishi-read-static-v1";
+
+// CLAUDE-ADDED: Next code-splits per route and names every chunk by content hash, so the JS the
+// library page needs and the JS the reader needs are different files. The service worker's static
+// cache is populated opportunistically -- it only ever holds assets that were actually requested --
+// which meant loading "/" online cached the library's chunks and nothing else. Open a downloaded
+// book offline after that and the cached reader document loads, React starts hydrating, asks for a
+// reader chunk that was never fetched, the request throws, and the page dies with a bare
+// "client-side exception". The audiobook was downloaded; the player wasn't.
+//
+// Caching a page's HTML without the scripts it loads is caching half a page. So every document this
+// module stores gets its /_next/static/ references walked and stored too. Reading them out of the
+// markup (rather than from a build-time asset list) keeps this correct across deploys with no build
+// step to maintain and no hashes to keep in sync -- and this app uses no next/dynamic anywhere, so
+// everything hydration needs is referenced in the initial HTML rather than requested later.
+const NEXT_STATIC_REFERENCE = /\/_next\/static\/[A-Za-z0-9._/-]+/g;
 
 // Requests run a few at a time rather than all at once. A library of several hundred books fired
 // off in parallel would saturate a phone connection, and these are background work that must never
@@ -76,6 +92,42 @@ function cacheKeyFor(url: string): string {
   const absolute = new URL(url, location.href);
   absolute.hash = "";
   return absolute.toString();
+}
+
+/**
+ * Stores every /_next/static/ asset the given page markup references, so the page can actually
+ * boot with no connection rather than just render its first paint and then fail to hydrate.
+ *
+ * Returns how many were newly stored. Individual failures are counted, not thrown -- a page that
+ * cached eleven of its twelve chunks is still worth having, and the twelfth may well be a
+ * stylesheet for a route this device never opens.
+ */
+async function warmPageAssets(html: string, signal?: AbortSignal): Promise<number> {
+  const paths = [...new Set(html.match(NEXT_STATIC_REFERENCE) ?? [])];
+  if (paths.length === 0) return 0;
+
+  const cache = await caches.open(STATIC_CACHE);
+  let stored = 0;
+
+  for (const path of paths) {
+    if (signal?.aborted) return stored;
+
+    try {
+      const key = cacheKeyFor(path);
+      if (await cache.match(key, { ignoreVary: true })) continue;
+
+      const response = await fetch(key, { signal, credentials: "same-origin" });
+      if (!response.ok) continue;
+
+      await cache.put(key, response);
+      stored += 1;
+    } catch (error) {
+      if ((error as Error)?.name === "AbortError") return stored;
+      console.error(`Offline prefetch could not store asset ${ path }:`, error);
+    }
+  }
+
+  return stored;
 }
 
 async function storeOne(cache: Cache, url: string, signal: AbortSignal): Promise<boolean> {
@@ -180,6 +232,35 @@ export async function prefetchLibraryForOffline(
 }
 
 /**
+ * Refreshes the cached app shell and the scripts it needs to boot.
+ *
+ * The service worker precaches "/" on install, but it can't know which assets that document pulls
+ * in without reading it, and its static cache otherwise only fills with whatever the current
+ * session happened to request. After a deploy every chunk hash changes, so the previously-cached
+ * set goes stale all at once -- this re-warms the shell on the next online launch rather than
+ * leaving the installed app holding a document whose scripts no longer exist.
+ */
+export async function prefetchAppShell(signal?: AbortSignal): Promise<number> {
+  if (!isCacheStorageAvailable()) return 0;
+
+  try {
+    const response = await fetch("/", { signal, credentials: "same-origin" });
+    if (!response.ok) return 0;
+
+    const html = await response.clone().text();
+
+    const cache = await caches.open(PAGES_CACHE);
+    await cache.put("/", response);
+
+    return await warmPageAssets(html, signal);
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError") return 0;
+    console.error("Error prefetching the app shell for offline use:", error);
+    return 0;
+  }
+}
+
+/**
  * Stores the reader route's own page document for each given book route, so opening that book
  * with no connection actually lands on the reader.
  *
@@ -210,8 +291,15 @@ export async function prefetchReaderRoutes(routes: string[], signal?: AbortSigna
       const response = await fetch(route, { signal, credentials: "same-origin" });
       if (!response.ok) continue;
 
+      // Clone before caching: cache.put consumes the body, and the markup is needed afterwards to
+      // find the reader's own script chunks.
+      const html = await response.clone().text();
       await cache.put(route, response);
       stored += 1;
+
+      // The whole point of this function. Without it the reader document is cached and the reader
+      // code is not, which fails later and more confusingly than not caching the page at all.
+      await warmPageAssets(html, signal);
     } catch (error) {
       if ((error as Error)?.name === "AbortError") return stored;
       console.error(`Error prefetching reader route ${ route }:`, error);
