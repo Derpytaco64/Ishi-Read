@@ -37,6 +37,18 @@ function isPublicPath(pathname: string): boolean {
   // refuses once setup is actually complete, same "route double-checks itself" pattern as this
   // function's other entries.
   if (pathname === "/setup" || pathname === "/api/setup") return true;
+  // CLAUDE-ADDED: The PWA's own plumbing. None of these carry user data (the worker is static
+  // script, the manifest is a fixed name/colour/icon list, the icons are files in public/), but all
+  // three were being matched by the proxy and therefore required a session -- so a load without a
+  // valid cookie got a 307 to /login, and `navigator.serviceWorker.register("/sw.js")` would fail
+  // outright on the resulting text/html. That matters beyond the login page: the registration is
+  // what makes the app installable, what lets it cold-launch offline, and (on iOS) what gets the
+  // origin's storage treated as more than a casual tab's. Gating it behind auth meant any session
+  // hiccup could silently cost the installed app its offline capability until the next clean,
+  // logged-in load. Matches the same reasoning as favicon.ico/images/ already being excluded from
+  // the matcher above.
+  if (pathname === "/sw.js" || pathname === "/manifest.webmanifest") return true;
+  if (pathname.startsWith("/icons/")) return true;
   return false;
 }
 

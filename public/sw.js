@@ -20,7 +20,51 @@
 // shadowed by a stale cached page while online.
 const STATIC_CACHE = "ishi-read-static-v1";
 const PAGES_CACHE = "ishi-read-pages-v1";
+const IMAGES_CACHE = "ishi-read-images-v1";
 const OFFLINE_FALLBACK_URL = "/";
+
+// Cover art does NOT come from this app's own /images/ folder -- src/app/api/books/route.ts builds
+// each book's `cover` as an absolute URL against the Readium server's manifest
+// (`new URL(coverHref, manifestUrl)`), and the documented deployment puts Readium behind the same
+// nginx at a path like /readium/... (see README). That path matched none of the prefixes below, so
+// every cover was a plain network-only passthrough and the whole library rendered coverless in
+// airplane mode even though the page shell and book list came back fine.
+//
+// Covers are safe to cache where API responses are not: they're per-book artwork, identical for
+// every account, and carry nothing personal. The rule is deliberately narrow -- same-origin image
+// requests only, never anything under /api/ -- so the "no account data in Cache Storage" invariant
+// this worker was built around still holds exactly as written.
+const MAX_CACHED_IMAGES = 600;
+
+function isCacheableImage(request, url) {
+  if (request.destination !== "image") return false;
+  if (url.origin !== self.location.origin) return false;
+  return !url.pathname.startsWith("/api/");
+}
+
+// Covers never change for a given URL (the route fingerprints content and re-points the URL when a
+// file is replaced), so serving from cache first is both correct and the fastest path; a miss falls
+// through to the network and backfills.
+async function handleImage(request) {
+  const cache = await caches.open(IMAGES_CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+
+  const response = await fetch(request);
+  if (response.ok) {
+    cache.put(request, response.clone()).then(() => trimImageCache(cache));
+  }
+  return response;
+}
+
+// Keeps a large library's artwork from growing without bound -- and, more importantly on iOS, from
+// crowding out the downloaded audiobooks themselves under the same origin quota. Oldest-inserted
+// entries go first (Cache Storage preserves insertion order on keys()).
+async function trimImageCache(cache) {
+  const keys = await cache.keys();
+  const excess = keys.length - MAX_CACHED_IMAGES;
+  for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
+}
 
 const STATIC_PATH_PREFIXES = ["/_next/static/", "/images/", "/fonts/", "/locales/", "/icons/"];
 const STATIC_EXACT_PATHS = ["/favicon.ico", "/manifest.webmanifest"];
@@ -84,6 +128,11 @@ self.addEventListener("fetch", (event) => {
 
   if (isCacheableStatic(url)) {
     event.respondWith(handleStatic(request));
+    return;
+  }
+
+  if (isCacheableImage(request, url)) {
+    event.respondWith(handleImage(request));
   }
   // Everything else (/api/*, cross-origin, etc.) is left untouched -- network-only passthrough.
 });
