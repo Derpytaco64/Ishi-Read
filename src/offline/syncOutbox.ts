@@ -15,6 +15,8 @@
 //
 // See positionApi.ts and listeningTimeApi.ts for the two call sites that use this.
 
+import { LIBRARY_CACHE_STORAGE_KEY } from "@/app/libraryCache";
+
 type PendingIndexEntry = { kind: string; manifestUrl: string };
 
 const CACHE_PREFIX = "th-offline-cache:";
@@ -141,6 +143,15 @@ export async function clearOfflineSyncData(): Promise<void> {
     );
     for (const key of doomed) localStorage.removeItem(key);
     localStorage.removeItem(PENDING_INDEX_KEY);
+
+    // CLAUDE-ADDED: The cached library listing is the one piece of account-scoped offline state
+    // that doesn't carry the prefixes above -- it's the last successful /api/books response, and
+    // which books that contains depends on the signed-in user's visibility tags. Leaving it behind
+    // meant the next account to sign in on this browser could see the previous account's book list
+    // for as long as their own first fetch kept failing. The prefetched covers and manifests in
+    // Cache Storage are deliberately NOT cleared here: those are per-book assets, identical for
+    // every account, and only ever requested for a book the signed-in user can already see.
+    localStorage.removeItem(LIBRARY_CACHE_STORAGE_KEY);
   } catch (error) {
     console.error("Error clearing offline sync data:", error);
   }

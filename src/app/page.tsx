@@ -32,6 +32,7 @@ import { useOfflineDownloadQueue } from "@/offline/useOfflineDownloadQueue";
 import { cancelAllDownloads, enqueueDownloads, isQueuedOrActive } from "@/offline/offlineDownloadQueue";
 import { deleteOfflineAudiobook } from "@/offline/offlineBookStore";
 import { formatBytes } from "@/offline/formatBytes";
+import { prefetchLibraryForOffline, prefetchReaderRoutes } from "@/offline/libraryPrefetch";
 import { ACTIVE_SHELF_ID_STORAGE_KEY, ShelfModalState } from "./customShelves";
 import {
   DEFAULT_SHELF_ORDER,
@@ -519,6 +520,60 @@ export default function Home() {
   useEffect(() => {
     fetchMyLibrary();
   }, []);
+
+  // CLAUDE-ADDED: Warms the offline copy of every book's cover and manifest once the library list
+  // is in hand (see src/offline/libraryPrefetch.ts). Installed-PWA-only and online-only: a browser
+  // tab never reads any of this back, and running it offline would just be a few hundred failed
+  // fetches. Deliberately fire-and-forget -- nothing on screen waits for it, and a library that
+  // has only partly finished prefetching is strictly better off than one that hasn't started.
+  //
+  // myLibraryBooks keeps its array identity when a refresh returns an identical payload (see
+  // fetchMyLibrary), so this re-runs on a real library change rather than on every poll.
+  useEffect(() => {
+    if (!isStandalone || !isOnline || myLibraryBooks.length === 0) return;
+
+    const controller = new AbortController();
+
+    prefetchLibraryForOffline(myLibraryBooks, controller.signal)
+      .then((result) => {
+        if (result.stored > 0 || result.pruned > 0) {
+          console.info(
+            `Offline library prefetch: stored ${ result.stored }, pruned ${ result.pruned }, failed ${ result.failed }`
+          );
+        }
+      })
+      .catch((error) => {
+        console.error("Error prefetching library for offline use:", error);
+      });
+
+    return () => controller.abort();
+  }, [myLibraryBooks, isStandalone, isOnline]);
+
+  // CLAUDE-ADDED: Separate from the prefetch above because it keys off which books are downloaded,
+  // which changes every time one finishes -- folding it into that effect would re-walk the whole
+  // library's covers on each completed download. Warms only the reader routes of books whose audio
+  // is actually on the device, so tapping one offline opens the player instead of bouncing back to
+  // the library (see prefetchReaderRoutes for why that bounce happens).
+  useEffect(() => {
+    if (!isStandalone || !isOnline || downloadedAudiobookUrls.size === 0) return;
+
+    const routes = myLibraryBooks
+      .filter((book) => {
+        const manifestUrl = getManifestUrlFromBookUrl(book.url);
+        return !!manifestUrl && downloadedAudiobookUrls.has(manifestUrl);
+      })
+      .map((book) => book.url);
+
+    if (routes.length === 0) return;
+
+    const controller = new AbortController();
+
+    prefetchReaderRoutes(routes, controller.signal).catch((error) => {
+      console.error("Error prefetching reader routes for offline use:", error);
+    });
+
+    return () => controller.abort();
+  }, [myLibraryBooks, downloadedAudiobookUrls, isStandalone, isOnline]);
 
   // CLAUDE-ADDED: The two "last read"-derived shelves (Continue Reading, Last Series Read) are only
   // ever as fresh as the fetch above, and lastReadAt isn't a stored field -- it's the position
