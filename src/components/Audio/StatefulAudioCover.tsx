@@ -17,6 +17,14 @@ interface StatefulAudioCoverProps {
   title?: string;
 }
 
+// CLAUDE-ADDED: The cover <img> below deliberately carries no crossOrigin attribute. Nothing reads
+// pixels out of this element -- the theme generator loads its own Image for that (themeGeneration.ts
+// sets crossOrigin on its own copy) -- so all the attribute did was force a CORS-mode request for a
+// plain display image. That has a specific cost offline: a cover fetched cross-origin without CORS
+// headers is stored as an opaque response, and an opaque response cannot satisfy a CORS-mode
+// request, so the service worker would hand back a perfectly good cached cover and the browser would
+// reject it. Without the attribute the same cached response renders. Images aren't CORS-gated
+// unless you inspect them.
 export function StatefulAudioCover({ ref, coverUrl, title }: StatefulAudioCoverProps) {
   const { t } = useI18n();
   const isTrackReady = useAppSelector(state => state.player.isTrackReady);
@@ -31,7 +39,6 @@ export function StatefulAudioCover({ ref, coverUrl, title }: StatefulAudioCoverP
           src={ proxyUrl(coverUrl) }
           alt={ title || t("audio.player.coverAlt") }
           className={ styles.audioCoverImage }
-          crossOrigin="anonymous"
         />
       ) : (
         <div className={ styles.audioCoverPlaceholder }>
