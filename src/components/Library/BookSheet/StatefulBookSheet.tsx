@@ -25,6 +25,7 @@ import { openImageOverlay } from "@/lib/imageOverlayReducer";
 import { getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
 import { useOfflineAudiobook } from "@/offline/useOfflineAudiobook";
 import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
+import { formatBytes } from "@/offline/formatBytes";
 import { fetchPositionFromServer } from "@/lib/userData/positionApi";
 import { fetchReadingTimeFromServer } from "@/lib/userData/readingTimeApi";
 import { fetchDailyReadingHistoryFromServer } from "@/lib/userData/dailyReadingHistoryApi";
@@ -760,7 +761,7 @@ export const StatefulBookSheet = ({
                   <strong>Downloading…</strong>
                   { offlineAudiobook.state.progress.total > 0
                     ? `${ Math.round((offlineAudiobook.state.progress.loaded / offlineAudiobook.state.progress.total) * 100) }%`
-                    : `${ (offlineAudiobook.state.progress.loaded / 1_000_000).toFixed(1) } MB` }
+                    : formatBytes(offlineAudiobook.state.progress.loaded) }
                   <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.cancel }>
                     Cancel
                   </button>
@@ -769,7 +770,11 @@ export const StatefulBookSheet = ({
               { offlineAudiobook.state.status === "downloaded" && (
                 <span className={ styles.chip }>
                   <strong>Offline:</strong>
-                  { (offlineAudiobook.state.sizeBytes / 1_000_000).toFixed(0) } MB on this device
+                  { /* CLAUDE-ADDED: formatBytes, not a hand-rolled divide by a million. This chip
+                       sits in the same sheet as the "File size:" chip below, so printing 2 GB as
+                       "2000 MB" here (and with no decimal, and never switching unit) put two
+                       differently-shaped numbers for the same file a few lines apart. */ }
+                  { formatBytes(offlineAudiobook.state.sizeBytes) } on this device
                   { !offlineAudiobook.state.storagePersisted && " (not protected from cleanup)" }
                   <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.remove }>
                     Remove

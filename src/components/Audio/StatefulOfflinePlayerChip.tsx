@@ -2,6 +2,7 @@
 
 import { useOfflineAudiobook } from "@/offline/useOfflineAudiobook";
 import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
+import { formatBytes } from "@/offline/formatBytes";
 
 import styles from "./assets/styles/thorium-web.offlineChip.module.css";
 
@@ -49,7 +50,7 @@ export const StatefulOfflinePlayerChip = ({ manifestUrl, title, author }: Statef
             Downloading
             { state.progress.total > 0
               ? ` ${ Math.round((state.progress.loaded / state.progress.total) * 100) }%`
-              : ` ${ (state.progress.loaded / 1_000_000).toFixed(0) } MB` }
+              : ` ${ formatBytes(state.progress.loaded) }` }
           </span>
           <button type="button" className={ styles.button } onClick={ cancel }>
             Cancel

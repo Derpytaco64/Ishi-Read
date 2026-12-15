@@ -8,6 +8,8 @@ import { ThDropdown } from "@/core/Components/Settings/ThDropdown/ThDropdown";
 
 import { SORT_OPTIONS, SortMode, sortEntries } from "@/components/Library/sortPublications";
 import { useOfflineStorageStatus } from "@/offline/useOfflineStorageStatus";
+import { useOfflineAudiobookList } from "@/offline/useOfflineAudiobookList";
+import { formatBytes } from "@/offline/formatBytes";
 
 import styles from "./assets/styles/thorium-web.myLibraryView.module.css";
 
@@ -80,6 +82,16 @@ export const StatefulMyLibraryView = ({
   // of the installed app) -- passing enabled=false keeps it from touching storage APIs anywhere
   // else, while still being an unconditional hook call.
   const storageStatus = useOfflineStorageStatus(!!offlineControls);
+
+  // CLAUDE-ADDED: The number shown below is the sum of the downloaded audiobooks' own recorded
+  // sizes, NOT navigator.storage.estimate()'s usage, which is what this used to print. That
+  // estimate covers everything this origin stores -- the page and static caches, localStorage, and
+  // now every prefetched cover and manifest -- so labelling it as what is "stored" next to a line
+  // about downloads being protected from cleanup read as though it were the downloads themselves.
+  // It also can't be acted on: there is no button that frees Cache Storage. This total matches the
+  // one in the settings drawer's Offline Downloads section exactly, because both come from the same
+  // per-record sizes, so the two can never disagree.
+  const { totalBytes: downloadedBytes } = useOfflineAudiobookList(!!offlineControls);
 
   useEffect(() => {
     if (!offlineControls) return;
@@ -169,9 +181,9 @@ export const StatefulMyLibraryView = ({
                it has already taken any back. Both are only actionable while there is still a
                connection, which is exactly why they are surfaced in the library rather than
                discovered in the player mid-flight. */ }
-          { offlineControls && storageStatus.usageBytes > 0 && (
+          { offlineControls && downloadedBytes > 0 && (
             <p className={ styles.offlineStorageNote }>
-              { (storageStatus.usageBytes / 1_000_000).toFixed(0) } MB stored
+              { formatBytes(downloadedBytes) } downloaded
               { storageStatus.persisted
                 ? " · protected from automatic cleanup"
                 : " · not protected — the browser may remove downloads when storage runs low" }
