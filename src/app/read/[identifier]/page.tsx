@@ -35,7 +35,13 @@ export default function BookPage({ params }: Props) {
   useEffect(() => {
     if (manifestUrl) {
       verifyManifestUrl(manifestUrl).then(allowed => {
-        if (!allowed) {
+        // CLAUDE-ADDED: Only an explicit false blocks. null means the check itself couldn't be
+        // performed (no connection -- /api/* is deliberately never cached by the service worker),
+        // and refusing to open a book because we couldn't reach the server to ask permission is
+        // exactly the failure that made every offline open render "Domain not allowed" instead of
+        // the reader. A book that genuinely isn't downloaded still fails on its own terms a moment
+        // later in usePublication, with a message that describes the actual problem.
+        if (allowed === false) {
           const processedDomainError = ErrorHandler.process(
             new Error("Domain not allowed"), 
             "Domain Validation"

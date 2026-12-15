@@ -66,21 +66,56 @@ function collectUrls(books: LibraryPrefetchBook[]): string[] {
   return [...urls];
 }
 
+// CLAUDE-ADDED: One normalisation used for storing, for looking up, and for deciding what to
+// prune. Cache Storage strips the fragment when it keys an entry, so a URL carrying one would be
+// stored under a key that never equals the string we later compare against -- the entry would look
+// absent on every launch (re-fetched) and simultaneously look stale to the prune pass (deleted),
+// which is exactly the shape of "it downloads everything again every time the app opens". Making
+// all three paths agree removes the possibility by construction rather than by assumption.
+function cacheKeyFor(url: string): string {
+  const absolute = new URL(url, location.href);
+  absolute.hash = "";
+  return absolute.toString();
+}
+
 async function storeOne(cache: Cache, url: string, signal: AbortSignal): Promise<boolean> {
+  const key = cacheKeyFor(url);
+
   // Already stored from a previous pass -- covers and manifests are immutable for a given URL
   // (the books route re-points the URL when the underlying file changes), so re-fetching one we
   // already hold would be pure waste on every app launch.
-  const existing = await cache.match(url, { ignoreVary: true });
+  const existing = await cache.match(key, { ignoreVary: true });
   if (existing) return false;
 
-  // `no-cors` for cross-origin covers, so a Readium server on a separate host without CORS headers
-  // still yields something storable (an opaque response, which an <img> renders fine). Manifests
-  // are read as data, so those must stay CORS-visible -- but they come from the same Readium URL
-  // the app already fetches them from successfully, so whatever works there works here.
-  const response = await fetch(url, { signal, credentials: "same-origin" });
-  if (!response.ok) return false;
+  const sameOrigin = new URL(key).origin === location.origin;
 
-  await cache.put(url, response);
+  // Cross-origin only matters when the Readium URL setting points at a separate host rather than a
+  // path behind the same nginx. A cover there may well have no CORS headers -- it renders in an
+  // <img> regardless, since images aren't subject to CORS unless you read their pixels -- so a
+  // failed CORS fetch is retried as `no-cors`, which yields an opaque response. Opaque is fine to
+  // store and serve back to an <img>; it just can't be inspected, which nothing here needs to do.
+  let response: Response;
+  try {
+    response = await fetch(key, { signal, credentials: "same-origin" });
+  } catch (error) {
+    if (sameOrigin || (error as Error)?.name === "AbortError") throw error;
+    response = await fetch(key, { signal, mode: "no-cors" });
+  }
+
+  // An opaque response reports status 0 / ok false, so `ok` alone would reject every cross-origin
+  // cover we just went to the trouble of fetching.
+  if (!response.ok && response.type !== "opaque") return false;
+
+  // Surfaced rather than swallowed: a rejection here (a full quota, or a `Vary: *` response) is
+  // the difference between "cached once" and "re-fetched on every single launch", and silence
+  // would make that indistinguishable from working correctly.
+  try {
+    await cache.put(key, response);
+  } catch (error) {
+    console.error(`Offline prefetch could not store ${ key }:`, error);
+    return false;
+  }
+
   return true;
 }
 
@@ -116,8 +151,9 @@ export async function prefetchLibraryForOffline(
   const cache = await caches.open(OFFLINE_CACHE);
   const urls = collectUrls(books);
 
-  // Absolute form, because that's how Cache Storage keys them and therefore how prune compares.
-  const keep = new Set(urls.map((url) => new URL(url, location.href).toString()));
+  // Same normalisation the entries were stored under, so prune can't delete what storeOne just
+  // wrote (see cacheKeyFor).
+  const keep = new Set(urls.map(cacheKeyFor));
   result.pruned = await pruneStaleEntries(cache, keep);
 
   let cursor = 0;

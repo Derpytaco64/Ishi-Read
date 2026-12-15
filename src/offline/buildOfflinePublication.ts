@@ -11,7 +11,32 @@ export interface OfflinePublicationResult {
   cleanup: () => void;
 }
 
-type ManifestLinkJson = { href?: string; rel?: string | string[] };
+type ManifestLinkJson = { href?: string; rel?: string | string[]; children?: ManifestLinkJson[] };
+
+// CLAUDE-ADDED: Rewrites every TOC entry that points at the audio file we've just swapped for a
+// blob: URL, keeping each entry's own fragment.
+//
+// A multi-chapter .m4b has one reading-order track and a TOC whose entries are all that same href
+// with a different `#t=` media fragment. Rewriting only the reading-order href left those TOC
+// entries still naming the original file, which made the offline TOC disagree with the offline
+// reading order -- and buildTocTree marks an entry navigable by testing `readingOrderHrefs.has(
+// href)`, so every chapter came out non-navigable, and anything resolving a chapter back to its
+// track (useTimeline's current-entry tracking) found nothing. Chapters have to be rewritten in
+// lockstep with the track they belong to or the two halves describe different books.
+function rewriteTocHrefs(items: ManifestLinkJson[] | undefined, originalHref: string, blobUrl: string): void {
+  if (!items) return;
+
+  for (const item of items) {
+    if (item.href) {
+      const hashIndex = item.href.indexOf("#");
+      const bare = hashIndex === -1 ? item.href : item.href.slice(0, hashIndex);
+      const fragment = hashIndex === -1 ? "" : item.href.slice(hashIndex);
+      if (bare === originalHref) item.href = `${ blobUrl }${ fragment }`;
+    }
+
+    rewriteTocHrefs(item.children, originalHref, blobUrl);
+  }
+}
 
 const hasCoverRel = (rel: string | string[] | undefined): boolean =>
   rel === "cover" || (Array.isArray(rel) && rel.includes("cover"));
@@ -33,6 +58,7 @@ export function buildOfflinePublication(record: OfflineAudiobookRecord): Offline
     readingOrder?: ManifestLinkJson[];
     resources?: ManifestLinkJson[];
     links?: ManifestLinkJson[];
+    toc?: ManifestLinkJson[];
   };
 
   const objectUrls: string[] = [];
@@ -48,6 +74,9 @@ export function buildOfflinePublication(record: OfflineAudiobookRecord): Offline
   const originalTrackHref = track.href;
   if (originalTrackHref) registerOfflineHref(audioObjectUrl, originalTrackHref);
   track.href = audioObjectUrl;
+
+  // Chapters point at the same file as the track, so they move with it -- see rewriteTocHrefs.
+  if (originalTrackHref) rewriteTocHrefs(manifestJson.toc, originalTrackHref, audioObjectUrl);
 
   if (record.coverBlob) {
     const coverObjectUrl = URL.createObjectURL(record.coverBlob);

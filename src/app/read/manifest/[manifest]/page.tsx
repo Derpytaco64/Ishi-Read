@@ -28,7 +28,11 @@ export default function ManifestPage({ params }: Props) {
   useEffect(() => {
     if (manifestUrl) {
       verifyManifestUrl(manifestUrl).then(allowed => {
-        if (!allowed) {
+        // CLAUDE-ADDED: Only an explicit false blocks -- see the matching comment in
+        // read/[identifier]/page.tsx. This is the route every book in the library actually uses
+        // (api/books/route.ts builds each url as /read/manifest/<encoded>), so returning false for
+        // an unanswerable check meant no book at all could be opened without a connection.
+        if (allowed === false) {
           const processedDomainError = ErrorHandler.process(
             new Error("Domain not allowed"), 
             "Domain Validation"
@@ -42,6 +46,7 @@ export default function ManifestPage({ params }: Props) {
   const {
     isLoading: publicationLoading,
     error,
+    isUnavailableOffline,
     publication,
     profile,
     localDataKey
@@ -99,7 +104,16 @@ export default function ManifestPage({ params }: Props) {
     <>
       { error ? (
         <ThI18nProvider>
-          <ErrorDisplay error={ error } />
+          { /* CLAUDE-ADDED: Same offline-specific message as read/[identifier]/page.tsx -- see the
+               comment there. This is the route the library actually links to, so without it the
+               useful wording only ever appeared on a route no book reaches. */ }
+          <ErrorDisplay
+            error={ error }
+            title={ isUnavailableOffline ? "Not downloaded" : undefined }
+            message={ isUnavailableOffline
+              ? "This book isn't downloaded to this device, and there's no connection to stream it. Open it once you're back online to download it for offline listening."
+              : undefined }
+          />
         </ThI18nProvider>
       ) : publication && !positionLoading ? (
         // CLAUDE-ADDED: positionLoading gates the mount itself -- see read/[identifier]/page.tsx for why.
@@ -107,6 +121,11 @@ export default function ManifestPage({ params }: Props) {
           profile={ profile }
           publication={ publication }
           localDataKey={ localDataKey }
+          // CLAUDE-ADDED: The key offline downloads are stored under. usePublication decodes this
+          // same route param before looking a download up, so this has to be decoded to match --
+          // it's what drives the player header's download/remove chip. Missing here until now,
+          // which meant the chip never appeared for any real book in the library.
+          offlineManifestUrl={ manifestUrl ? decodeURIComponent(manifestUrl) : null }
           positionStorage={ positionStorage }
           isLoading={ isLoading || publicationLoading }
         />
