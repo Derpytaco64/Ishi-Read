@@ -11,6 +11,7 @@ import { getPositionFilePath } from "@/next-lib/userData/paths";
 import { getCurrentUserId } from "@/next-lib/userData/session";
 import { getUserById } from "@/next-lib/userData/auth";
 import { getAssignments, seriesVisibilityKey, bookVisibilityKey, isVisibleToUser, effectiveUserTagIds } from "@/next-lib/userData/visibilityTags";
+import { formatBytes } from "@/helpers/formatBytes";
 
 export const runtime = "nodejs";
 
@@ -420,20 +421,13 @@ function extractDescription(description: unknown): string | null {
   return decoded.replace(/\n{3,}/g, "\n\n").trim() || null;
 }
 
-// CLAUDE-ADDED: Matches calibre's own "31.4 MiB" style (binary units, one decimal place) rather than
-// decimal MB, since that's the format shown in the reference calibre-web detail panel this is meant
-// to mirror.
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KiB", "MiB", "GiB"];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
-}
+// CLAUDE-ADDED: This used to be its own formatter here, matching calibre's "31.4 MiB" style (binary
+// units) because the book-detail panel it mirrors shows that. It now defers to helpers/formatBytes
+// along with every other size in the app. Mirroring calibre was a fine reason to pick binary while
+// this was the only place a file size appeared, but once the offline download UI started reporting
+// decimal MB -- to agree with the Android client and with what iOS reports for storage -- the same
+// file read as "572.2 MiB" and "600.0 MB" in two chips of the same bottom sheet. One base,
+// everywhere, is worth more than matching calibre's choice of base.
 
 function findCoverHref(manifest: any): string | null {
   // CLAUDE-ADDED: Audiobook (M4B) manifests from the Readium server have no `resources` array --
@@ -534,7 +528,7 @@ export async function GET() {
         // mtime, which a copy/restore can coincidentally preserve or collide on) matches what we last resolved.
         const filePath = path.join(publicationsDir, file);
         const stat = fs.statSync(filePath);
-        fileSize = formatFileSize(stat.size);
+        fileSize = formatBytes(stat.size);
         const fingerprint = computeContentFingerprint(filePath, stat.size);
         const cached = manifestCache.get(file);
         if (cached && cached.fingerprint === fingerprint) {
@@ -775,4 +769,4 @@ export async function DELETE() {
   const clearedCount = manifestCache.size;
   manifestCache.clear();
   return NextResponse.json({ clearedCount });
-}
+}

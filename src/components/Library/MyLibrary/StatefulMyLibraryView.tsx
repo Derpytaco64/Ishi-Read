@@ -9,7 +9,7 @@ import { ThDropdown } from "@/core/Components/Settings/ThDropdown/ThDropdown";
 import { SORT_OPTIONS, SortMode, sortEntries } from "@/components/Library/sortPublications";
 import { useOfflineStorageStatus } from "@/offline/useOfflineStorageStatus";
 import { useOfflineAudiobookList } from "@/offline/useOfflineAudiobookList";
-import { formatBytes } from "@/offline/formatBytes";
+import { formatBytes } from "@/helpers/formatBytes";
 
 import styles from "./assets/styles/thorium-web.myLibraryView.module.css";
 

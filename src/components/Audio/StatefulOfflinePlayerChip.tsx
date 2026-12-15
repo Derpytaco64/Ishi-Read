@@ -2,7 +2,7 @@
 
 import { useOfflineAudiobook } from "@/offline/useOfflineAudiobook";
 import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
-import { formatBytes } from "@/offline/formatBytes";
+import { formatBytes } from "@/helpers/formatBytes";
 
 import styles from "./assets/styles/thorium-web.offlineChip.module.css";
 

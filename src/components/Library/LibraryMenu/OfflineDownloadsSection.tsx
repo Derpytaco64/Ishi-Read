@@ -6,7 +6,7 @@ import { Button, Disclosure, DisclosurePanel, Heading } from "react-aria-compone
 
 import { deleteAllOfflineAudiobooks, deleteOfflineAudiobook } from "@/offline/offlineBookStore";
 import { cancelAllDownloads, cancelDownload } from "@/offline/offlineDownloadQueue";
-import { formatBytes } from "@/offline/formatBytes";
+import { formatBytes } from "@/helpers/formatBytes";
 import { useOfflineAudiobookList } from "@/offline/useOfflineAudiobookList";
 import { useOfflineDownloadQueue } from "@/offline/useOfflineDownloadQueue";
 import { useOfflineStorageStatus } from "@/offline/useOfflineStorageStatus";

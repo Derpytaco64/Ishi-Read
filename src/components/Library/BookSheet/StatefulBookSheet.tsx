@@ -25,7 +25,7 @@ import { openImageOverlay } from "@/lib/imageOverlayReducer";
 import { getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
 import { useOfflineAudiobook } from "@/offline/useOfflineAudiobook";
 import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
-import { formatBytes } from "@/offline/formatBytes";
+import { formatBytes } from "@/helpers/formatBytes";
 import { fetchPositionFromServer } from "@/lib/userData/positionApi";
 import { fetchReadingTimeFromServer } from "@/lib/userData/readingTimeApi";
 import { fetchDailyReadingHistoryFromServer } from "@/lib/userData/dailyReadingHistoryApi";

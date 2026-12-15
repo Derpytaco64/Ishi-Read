@@ -31,7 +31,7 @@ import { OFFLINE_AUDIOBOOKS_CHANGED_EVENT, useDownloadedAudiobookUrls } from "@/
 import { useOfflineDownloadQueue } from "@/offline/useOfflineDownloadQueue";
 import { cancelAllDownloads, enqueueDownloads, isQueuedOrActive } from "@/offline/offlineDownloadQueue";
 import { deleteOfflineAudiobook } from "@/offline/offlineBookStore";
-import { formatBytes } from "@/offline/formatBytes";
+import { formatBytes } from "@/helpers/formatBytes";
 import { prefetchLibraryForOffline, prefetchReaderRoutes } from "@/offline/libraryPrefetch";
 import { ACTIVE_SHELF_ID_STORAGE_KEY, ShelfModalState } from "./customShelves";
 import {
