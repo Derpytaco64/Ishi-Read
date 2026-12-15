@@ -10,6 +10,9 @@ import { ThContainerBody } from "@/core/Components/Containers/ThContainerBody";
 import { ThContainerHeaderWithClose } from "@/core/Components/Containers/ThContainerHeader";
 
 import { useCurrentUser } from "@/app/useCurrentUser";
+import { useIsOnline } from "@/offline/useIsOnline";
+import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
+import { clearOfflineSyncData } from "@/offline/syncOutbox";
 
 import { fetchStatsFromServer } from "@/lib/userData/statsApi";
 import { UserStats } from "@/lib/userData/statsTypes";
@@ -43,6 +46,18 @@ export const StatefulUserMenu = () => {
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // CLAUDE-ADDED: Signing out needs a connection to undo -- the login page can't authenticate
+  // offline, so a sign-out mid-flight locks you out of your own downloaded audiobooks until you
+  // land. Mirrors how the Android app gates its own network-dependent account actions on
+  // LibraryRepository.isOffline (see MainTabsScreen's "Clear Manifest/Image Cache", which is
+  // `enabled = !isOffline` for the same reason: an action whose only possible outcome offline is to
+  // make the app less usable). Scoped to the installed app, like the rest of the offline UI -- a
+  // browser tab has no downloads to be locked out of, and showing a disabled control there would
+  // advertise an offline mode it doesn't have.
+  const isStandalone = useIsStandalonePwa();
+  const isOnline = useIsOnline();
+  const isOfflineInstalled = isStandalone && !isOnline;
 
   // CLAUDE-ADDED: null while unopened/loading -- rendered as the section's own loading/empty state,
   // same "null means not there yet" convention as StatefulBookSheet's per-book readingStats.
@@ -322,10 +337,16 @@ export const StatefulUserMenu = () => {
   };
 
   const logOut = async () => {
-    if (isLoggingOut) return;
+    if (isLoggingOut || isOfflineInstalled) return;
     setIsLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      // CLAUDE-ADDED: Flush then drop this device's offline caches/outbox. They're keyed by book,
+      // not by account, and localStorage is per-origin -- so without this the next person to sign
+      // in on this browser would see the previous account's cached positions and annotations
+      // whenever a request failed. Downloaded audiobooks themselves are deliberately left in place
+      // (the Android app keeps its downloads across sign-out too).
+      await clearOfflineSyncData();
     } finally {
       window.location.href = "/login";
     }
@@ -352,7 +373,11 @@ export const StatefulUserMenu = () => {
           <MenuItem className={ styles.menuItem } onAction={ () => setIsMigrateOpen(true) }>
             Migrate Book Data
           </MenuItem>
-          <MenuItem className={ styles.menuItem } onAction={ refreshManifestCache }>
+          <MenuItem
+            className={ styles.menuItem }
+            onAction={ refreshManifestCache }
+            isDisabled={ isOfflineInstalled }
+          >
             { isRefreshingCache ? "Refreshing…" : "Refresh Manifest Cache" }
           </MenuItem>
           { user.isAdmin && (
@@ -360,8 +385,16 @@ export const StatefulUserMenu = () => {
               Admin Settings
             </MenuItem>
           ) }
-          <MenuItem className={ styles.menuItem } onAction={ logOut }>
-            Log Out
+          { /* CLAUDE-ADDED: Disabled, not hidden -- "Log Out (offline)" tells you why the thing
+               you came here for isn't available, where removing the row entirely would just look
+               broken. See isOfflineInstalled above. */ }
+          <MenuItem
+            className={ styles.menuItem }
+            onAction={ logOut }
+            isDisabled={ isOfflineInstalled }
+            textValue="Log Out"
+          >
+            { isOfflineInstalled ? "Log Out (needs a connection)" : "Log Out" }
           </MenuItem>
         </Menu>
       </Popover>

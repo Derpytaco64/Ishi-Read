@@ -42,6 +42,20 @@
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
 }
 
+/* CLAUDE-ADDED: Offline grey-out -- see PublicationGrid's isUnavailableOffline prop. Rendered as a
+   plain (non-link) div, so cursor/hover styling just signals "not interactive" rather than
+   disabling an actual link's default cursor, which browsers largely ignore anyway. */
+.cardUnavailable {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+  cursor: default;
+}
+
+.cardUnavailable:hover {
+  transform: none;
+  box-shadow: none;
+}
+
 /* CLAUDE-ADDED: Audiobook cover art is conventionally distributed square (like an album/podcast
    cover), unlike the portrait 2:3 book-jacket ratio every other card uses -- see renderCard's
    isAudiobook check, which is what applies this alongside .card. */

@@ -49,6 +49,7 @@ export default function BookPage({ params }: Props) {
   const {
     isLoading: publicationLoading,
     error,
+    isUnavailableOffline,
     publication,
     profile,
     localDataKey
@@ -103,7 +104,16 @@ export default function BookPage({ params }: Props) {
     <>
       { error ? (
         <ThI18nProvider>
-          <ErrorDisplay error={ error } />
+          { /* CLAUDE-ADDED: "You're offline and this isn't one of your downloads" is a different
+               thing from "the network failed", and the only one of the two the reader can do
+               anything about -- see usePublication's isUnavailableOffline. */ }
+          <ErrorDisplay
+            error={ error }
+            title={ isUnavailableOffline ? "Not downloaded" : undefined }
+            message={ isUnavailableOffline
+              ? "This book isn't downloaded to this device, and there's no connection to stream it. Open it once you're back online to download it for offline listening."
+              : undefined }
+          />
         </ThI18nProvider>
       ) : publication && !positionLoading ? (
         // CLAUDE-ADDED: positionLoading gates the mount itself, not just the isLoading prop below --
@@ -115,6 +125,10 @@ export default function BookPage({ params }: Props) {
           profile={ profile }
           publication={ publication }
           localDataKey={ localDataKey }
+          // CLAUDE-ADDED: Same key offline downloads are stored under (see usePublication, which
+          // decodes the route identifier the same way before looking a download up) -- drives the
+          // player header's download/remove chip.
+          offlineManifestUrl={ manifestUrl ? decodeURIComponent(manifestUrl) : null }
           positionStorage={ positionStorage }
           isLoading={ isLoading || publicationLoading }
         />

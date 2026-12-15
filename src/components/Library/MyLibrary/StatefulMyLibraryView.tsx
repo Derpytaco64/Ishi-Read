@@ -1,14 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 
-import { Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
+import { GridSelectionControls, Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
 import { ThDropdown } from "@/core/Components/Settings/ThDropdown/ThDropdown";
 
 import { SORT_OPTIONS, SortMode, sortEntries } from "@/components/Library/sortPublications";
+import { useOfflineStorageStatus } from "@/offline/useOfflineStorageStatus";
 
 import styles from "./assets/styles/thorium-web.myLibraryView.module.css";
+
+// CLAUDE-ADDED: Audiobooks-tab-only, installed-PWA-only (see page.tsx and useIsStandalonePwa) --
+// backs the "Only show downloaded" toggle, mirroring the Android app's own offline-only filter.
+// Left undefined everywhere else so a regular browser-tab visitor sees no trace of it.
+//
+// The grey-out of non-downloaded books is deliberately NOT part of this: it applies to every grid
+// in the library, not just this one tab, so it arrives as its own isUnavailableOffline prop below
+// (computed once in page.tsx) rather than being re-derived here.
+export interface OfflineAudiobookControls {
+  downloadedUrls: Set<string>;
+  getManifestUrl: (bookUrl: string) => string | null;
+}
+
+const ONLY_DOWNLOADED_STORAGE_KEY = "th-library-only-downloaded";
 
 export interface StatefulMyLibraryViewProps {
   books: Publication[];
@@ -21,6 +36,11 @@ export interface StatefulMyLibraryViewProps {
   // empty-state copy differ between them.
   title?: string;
   emptyMessage?: string;
+  offlineControls?: OfflineAudiobookControls;
+  isUnavailableOffline?: (publication: Publication) => boolean;
+  // CLAUDE-ADDED: Multiselect, forwarded to PublicationGrid -- see GridSelectionControls and the
+  // identical prop on StatefulSeriesView.
+  selection?: GridSelectionControls;
 }
 
 const renderBookCover = (publication: Publication) => (
@@ -41,25 +61,60 @@ export const StatefulMyLibraryView = ({
   onSelectBook,
   onContextMenu,
   title = "My Library",
-  emptyMessage = "Your library is empty."
+  emptyMessage = "Your library is empty.",
+  offlineControls,
+  isUnavailableOffline,
+  selection
 }: StatefulMyLibraryViewProps) => {
   // CLAUDE-ADDED: Books/Audiobooks default to Alphabetical (A-Z), unlike DEFAULT_SORT_MODE
   // ("Date Added (Newest)") used elsewhere (e.g. custom shelves) -- deliberately not sharing that
   // constant since changing it would also change every custom shelf's default.
   const [sortMode, setSortMode] = useState<SortMode>("titleAsc");
 
+  // CLAUDE-ADDED: Persisted the same localStorage-first-then-reconciled-later pattern this app uses
+  // elsewhere for small view prefs (e.g. page.tsx's shelfPrefs) -- except there's no server copy to
+  // reconcile against here, this is purely a this-device display preference.
+  const [onlyShowDownloaded, setOnlyShowDownloaded] = useState(false);
+
+  // CLAUDE-ADDED: Only meaningful where the offline controls are shown at all (the Audiobooks tab
+  // of the installed app) -- passing enabled=false keeps it from touching storage APIs anywhere
+  // else, while still being an unconditional hook call.
+  const storageStatus = useOfflineStorageStatus(!!offlineControls);
+
+  useEffect(() => {
+    if (!offlineControls) return;
+    try {
+      setOnlyShowDownloaded(localStorage.getItem(ONLY_DOWNLOADED_STORAGE_KEY) === "true");
+    } catch (error) {
+      console.error("Error reading 'only show downloaded' preference:", error);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!offlineControls]);
+
+  const isDownloaded = (publication: Publication): boolean => {
+    if (!offlineControls) return true;
+    const manifestUrl = offlineControls.getManifestUrl(publication.url);
+    return !!manifestUrl && offlineControls.downloadedUrls.has(manifestUrl);
+  };
+
+  const visibleBooks = offlineControls && onlyShowDownloaded
+    ? books.filter(isDownloaded)
+    : books;
+
   // CLAUDE-ADDED: Unlike StatefulShelfView, "added" here is Publication.addedAt itself (added to
   // the library) -- there's no shelf-specific timestamp since this is the whole library, not a
   // curated subset.
   const entries = useMemo(
-    () => books.map((publication) => ({ publication, addedAt: publication.addedAt ?? 0 })),
-    [books]
+    () => visibleBooks.map((publication) => ({ publication, addedAt: publication.addedAt ?? 0 })),
+    [visibleBooks]
   );
 
   const sortedPublications = useMemo(
     () => sortEntries(entries, sortMode).map((entry) => entry.publication),
     [entries, sortMode]
   );
+
+  const isFilteredEmpty = books.length > 0 && visibleBooks.length === 0;
 
   return (
     <>
@@ -68,6 +123,9 @@ export const StatefulMyLibraryView = ({
 
         { books.length === 0 && (
           <p className="subtitle">{ emptyMessage }</p>
+        ) }
+        { isFilteredEmpty && (
+          <p className="subtitle">No downloaded audiobooks yet.</p>
         ) }
       </header>
 
@@ -88,14 +146,60 @@ export const StatefulMyLibraryView = ({
             />
           </div>
 
-          <PublicationGrid
-            publications={ sortedPublications }
-            renderCover={ renderBookCover }
-            progressByUrl={ progressByUrl }
-            columnWidth={ coverSize }
-            onSelect={ onSelectBook }
-            onContextMenu={ onContextMenu }
-          />
+          { offlineControls && (
+            <label className={ styles.offlineToggle }>
+              <input
+                type="checkbox"
+                checked={ onlyShowDownloaded }
+                onChange={ (e) => {
+                  setOnlyShowDownloaded(e.target.checked);
+                  try {
+                    localStorage.setItem(ONLY_DOWNLOADED_STORAGE_KEY, String(e.target.checked));
+                  } catch (error) {
+                    console.error("Error saving 'only show downloaded' preference:", error);
+                  }
+                } }
+              />
+              Only show downloaded
+            </label>
+          ) }
+
+          { /* CLAUDE-ADDED: Makes the two previously-invisible facts about offline storage
+               visible: whether the browser actually promised to keep these downloads, and whether
+               it has already taken any back. Both are only actionable while there is still a
+               connection, which is exactly why they are surfaced in the library rather than
+               discovered in the player mid-flight. */ }
+          { offlineControls && storageStatus.usageBytes > 0 && (
+            <p className={ styles.offlineStorageNote }>
+              { (storageStatus.usageBytes / 1_000_000).toFixed(0) } MB stored
+              { storageStatus.persisted
+                ? " · protected from automatic cleanup"
+                : " · not protected — the browser may remove downloads when storage runs low" }
+            </p>
+          ) }
+
+          { offlineControls && storageStatus.evicted.length > 0 && (
+            <p className={ styles.offlineStorageWarning }>
+              { storageStatus.evicted.length } download
+              { storageStatus.evicted.length === 1 ? " was" : "s were" } removed by the browser.
+              Open the book and download again while you have a connection.
+            </p>
+          ) }
+
+          { !isFilteredEmpty && (
+            <PublicationGrid
+              publications={ sortedPublications }
+              renderCover={ renderBookCover }
+              progressByUrl={ progressByUrl }
+              columnWidth={ coverSize }
+              onSelect={ onSelectBook }
+              onContextMenu={ onContextMenu }
+              isUnavailableOffline={ isUnavailableOffline }
+              selectionMode={ selection?.selectionMode }
+              isSelected={ selection?.isSelected }
+              onToggleSelect={ selection?.onToggleSelect }
+            />
+          ) }
         </>
       ) }
     </>

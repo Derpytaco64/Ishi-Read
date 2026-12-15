@@ -1,0 +1,40 @@
+/* CLAUDE-ADDED: The player header's offline-download chip (StatefulOfflinePlayerChip). Occupies the
+   reader header's free centre column -- the audio player renders no running-head title there, so
+   this slots in without disturbing the backlink (header-start) or the actions bar (header-end). */
+
+.chip {
+  grid-area: header-center;
+  justify-self: center;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--th-theme-text);
+}
+
+.label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+
+.button {
+  flex-shrink: 0;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+  font-family: inherit;
+  color: var(--th-theme-text);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.button:hover {
+  opacity: 1;
+}

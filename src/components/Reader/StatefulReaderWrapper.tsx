@@ -65,6 +65,12 @@ export interface ReaderComponentProps<
   profile: P;
   publication: Publication;
   localDataKey: string | null;
+  // CLAUDE-ADDED: The book's manifest URL, which is also the key offline downloads are stored
+  // under -- threaded in from the route rather than re-derived from the publication's own self
+  // link, so the player's offline chip looks a download up under exactly the same key the library
+  // downloaded it with. Optional: callers with nothing downloadable (the demo /manifest route)
+  // omit it, and the chip then renders nothing.
+  offlineManifestUrl?: string | null;
   isLoading?: boolean;
   positionStorage?: PositionStorage;
   plugins?: ReaderPlugins;
@@ -134,12 +140,13 @@ export const StatefulReaderWrapper = ({ profile, plugins, isLoading, preferences
 interface AudioContentProps {
   publication: Publication;
   localDataKey: string | null;
+  offlineManifestUrl?: string | null;
   positionStorage?: PositionStorage;
   coverUrl?: string;
   externalLoading: boolean;
 }
 
-const StatefulAudioContent = ({ publication, localDataKey, positionStorage, coverUrl, externalLoading }: AudioContentProps) => {
+const StatefulAudioContent = ({ publication, localDataKey, offlineManifestUrl, positionStorage, coverUrl, externalLoading }: AudioContentProps) => {
   const { preferences } = useAudioPreferences();
   const themeObject = useAppSelector(state => state.theming.theme);
   const dispatch = useAppDispatch();
@@ -174,7 +181,7 @@ const StatefulAudioContent = ({ publication, localDataKey, positionStorage, cove
   return (
     <StatefulLoader isLoading={ externalLoading || !themeResolved || !coverReady }>
       <Suspense>
-        <StatefulPlayer publication={ publication } localDataKey={ localDataKey } positionStorage={ positionStorage } coverUrl={ coverBlobUrl } containerRefSetter={ setContainerRef } />
+        <StatefulPlayer publication={ publication } localDataKey={ localDataKey } offlineManifestUrl={ offlineManifestUrl } positionStorage={ positionStorage } coverUrl={ coverBlobUrl } containerRefSetter={ setContainerRef } />
       </Suspense>
     </StatefulLoader>
   );

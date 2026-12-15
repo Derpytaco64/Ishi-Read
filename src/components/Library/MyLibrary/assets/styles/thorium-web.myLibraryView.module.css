@@ -4,6 +4,36 @@
   margin: 0 0 2.5rem;
 }
 
+/* CLAUDE-ADDED: "Only show downloaded" toggle -- installed-PWA/audiobooks-tab-only, see
+   StatefulMyLibraryView's offlineControls prop. Kept visually separate from .sortPicker (its own
+   centered row) rather than crammed into the same row, since this only ever appears for one tab. */
+.offlineToggle {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.9rem;
+  color: var(--th-color-text-secondary, inherit);
+}
+
+/* CLAUDE-ADDED: Offline storage status/warning lines under the toggle above -- see
+   StatefulMyLibraryView and useOfflineStorageStatus. */
+.offlineStorageNote {
+  margin: -1rem 0 1.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.offlineStorageWarning {
+  margin: -1rem auto 1.5rem;
+  max-width: 40rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .sortPickerButton {
   display: flex;
   align-items: center;

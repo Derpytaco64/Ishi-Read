@@ -24,6 +24,14 @@ import { fetchNotesFromServer } from "@/lib/userData/notesApi";
 import { fetchHighlightsFromServer } from "@/lib/userData/highlightsApi";
 import { fetchBookmarksFromServer } from "@/lib/userData/bookmarksApi";
 import { DEFAULT_LIBRARY_VIEW, LIBRARY_VIEW_STORAGE_KEY, LibraryView } from "./libraryView";
+import { LIBRARY_CACHE_STORAGE_KEY } from "./libraryCache";
+import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
+import { useIsOnline } from "@/offline/useIsOnline";
+import { OFFLINE_AUDIOBOOKS_CHANGED_EVENT, useDownloadedAudiobookUrls } from "@/offline/useDownloadedAudiobookUrls";
+import { useOfflineDownloadQueue } from "@/offline/useOfflineDownloadQueue";
+import { cancelAllDownloads, enqueueDownloads, isQueuedOrActive } from "@/offline/offlineDownloadQueue";
+import { deleteOfflineAudiobook } from "@/offline/offlineBookStore";
+import { formatBytes } from "@/offline/formatBytes";
 import { ACTIVE_SHELF_ID_STORAGE_KEY, ShelfModalState } from "./customShelves";
 import {
   DEFAULT_SHELF_ORDER,
@@ -226,6 +234,15 @@ export default function Home() {
   const [selectedForExport, setSelectedForExport] = useState<Map<string, Publication>>(new Map());
   const selectionMode = selectedForExport.size > 0;
 
+  // CLAUDE-ADDED: Handed to every library grid (previously only the home page's shelves got it),
+  // so multiselect works wherever you entered it from -- which is what makes the bulk-action bar's
+  // "Download N for offline" usable on a series or a shelf rather than only on the home shelves.
+  const gridSelection = {
+    selectionMode,
+    isSelected: (publication: Publication) => selectedForExport.has(publication.url),
+    onToggleSelect: (publication: Publication) => toggleSelected(publication)
+  };
+
   const toggleSelected = (publication: Publication) => {
     setSelectedForExport((prev) => {
       const next = new Map(prev);
@@ -274,6 +291,85 @@ export default function Home() {
   // component's grid until a full reload. Same reasoning shelfPrefs below is already prop-drilled
   // instead of independently re-derived in each place that needs it.
   const { coverSize, setCoverSize } = useCoverSize();
+
+  // CLAUDE-ADDED: Audiobooks-tab-only offline controls (grey-out + "only show downloaded" toggle,
+  // see StatefulMyLibraryView's offlineControls prop) -- installed-PWA-only per useIsStandalonePwa's
+  // own comment, so a regular browser-tab visitor never sees any of this.
+  const isStandalone = useIsStandalonePwa();
+  const isOnline = useIsOnline();
+  const downloadedAudiobookUrls = useDownloadedAudiobookUrls();
+  const audiobookOfflineControls = isStandalone
+    ? { downloadedUrls: downloadedAudiobookUrls, getManifestUrl: getManifestUrlFromBookUrl }
+    : undefined;
+
+  // CLAUDE-ADDED: Greys out (and makes inert) any audiobook that genuinely can't be opened right
+  // now -- we're offline and it isn't downloaded. Computed once here and handed to every grid in
+  // the library (the shelves below, the Books/Audiobooks/Manga tabs, search results, Series and
+  // custom shelves) so the same book looks the same wherever it shows up, rather than only being
+  // dimmed on the one tab that happens to know about downloads.
+  //
+  // Ebooks and comics are never greyed out: they have no offline download support yet (see
+  // src/offline), so dimming them would claim a capability that doesn't exist rather than flag a
+  // missing download.
+  const isAudiobookUnavailableOffline = (publication: Publication): boolean => {
+    if (!isStandalone || isOnline || !publication.isAudiobook) return false;
+    const manifestUrl = getManifestUrlFromBookUrl(publication.url);
+    return !manifestUrl || !downloadedAudiobookUrls.has(manifestUrl);
+  };
+
+  // CLAUDE-ADDED: Offline download/remove from the grid itself -- the right-click menu for one
+  // book, and the multiselect bar for a whole series/shelf at once (the Android app's own batch
+  // download). Both funnel into the same shared serial queue (offlineDownloadQueue), so a bulk
+  // download started here is the same queue the book sheet and the player chip report on.
+  //
+  // Audiobook-only, same as everything else in src/offline: getOfflineManifestUrl returns null for
+  // an ebook/comic, which is what makes the menu rows disappear for them rather than offering a
+  // download that can't happen.
+  const downloadQueue = useOfflineDownloadQueue();
+
+  const getOfflineManifestUrl = (publication: Publication): string | null =>
+    publication.isAudiobook ? getManifestUrlFromBookUrl(publication.url) : null;
+
+  const downloadForOffline = (publications: Publication[]) => {
+    const items = publications
+      .map((publication) => ({ publication, manifestUrl: getOfflineManifestUrl(publication) }))
+      .filter((entry): entry is { publication: Publication; manifestUrl: string } => !!entry.manifestUrl)
+      .map(({ publication, manifestUrl }) => ({
+        manifestUrl,
+        title: publication.title,
+        author: publication.author
+      }));
+
+    if (items.length > 0) enqueueDownloads(items);
+  };
+
+  const removeOfflineDownload = async (publication: Publication) => {
+    const manifestUrl = getOfflineManifestUrl(publication);
+    if (!manifestUrl) return;
+    try {
+      await deleteOfflineAudiobook(manifestUrl);
+    } catch (error) {
+      console.error("Error removing offline download:", error);
+    }
+    window.dispatchEvent(new Event(OFFLINE_AUDIOBOOKS_CHANGED_EVENT));
+  };
+
+  const offlineDownloadControls = isStandalone
+    ? {
+        getManifestUrl: getOfflineManifestUrl,
+        downloadedUrls: downloadedAudiobookUrls,
+        isQueued: isQueuedOrActive,
+        onDownload: (publication: Publication) => downloadForOffline([publication]),
+        onRemove: removeOfflineDownload
+      }
+    : undefined;
+
+  // How many of the currently-selected books could actually be downloaded -- drives the bulk bar's
+  // Download button, which is hidden entirely when the selection has no downloadable audiobook in
+  // it (the previous behaviour for every selection).
+  const selectedDownloadableCount = isStandalone
+    ? Array.from(selectedForExport.values()).filter((publication) => !!getOfflineManifestUrl(publication)).length
+    : 0;
 
   useEffect(() => {
     try {
@@ -396,8 +492,27 @@ export default function Home() {
       // array on each refresh below would re-fetch progress for the whole library and re-run those
       // effects for nothing. Comparing the serialized payload is cheap next to the request itself.
       setMyLibraryBooks((prev) => JSON.stringify(prev) === JSON.stringify(books) ? prev : books);
+
+      try {
+        localStorage.setItem(LIBRARY_CACHE_STORAGE_KEY, JSON.stringify(books));
+      } catch (storageError) {
+        console.error("Error caching library books:", storageError);
+      }
     } catch (error) {
       console.error("Error fetching library books:", error);
+
+      // CLAUDE-ADDED: Cold offline launch (service worker serves the cached page shell, but this
+      // fetch has no cache of its own to fall back to) -- show the last successful library fetch
+      // instead of an empty library, so a downloaded book is still reachable with zero connection.
+      try {
+        const cached = localStorage.getItem(LIBRARY_CACHE_STORAGE_KEY);
+        if (cached) {
+          const books: DynamicBook[] = JSON.parse(cached);
+          setMyLibraryBooks((prev) => JSON.stringify(prev) === JSON.stringify(books) ? prev : books);
+        }
+      } catch (parseError) {
+        console.error("Error reading cached library books:", parseError);
+      }
     }
   };
 
@@ -590,6 +705,8 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
           title="Search Results"
           emptyMessage={ `No books match "${ searchQuery.trim() }".` }
         />
@@ -605,6 +722,8 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
           title="Books"
           emptyMessage="Your library has no books yet."
         />
@@ -620,8 +739,11 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
           title="Audiobooks"
           emptyMessage="Your library has no audiobooks yet."
+          offlineControls={ audiobookOfflineControls }
         />
       ) }
 
@@ -635,6 +757,8 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
           title="Manga"
           emptyMessage="Your library has no manga yet."
         />
@@ -650,6 +774,8 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
           initialSelectedSeriesKey={ seriesToOpen }
         />
       ) }
@@ -665,6 +791,8 @@ export default function Home() {
             setIsBookSheetOpen(true);
           } }
           onContextMenu={ openContextMenu }
+          isUnavailableOffline={ isAudiobookUnavailableOffline }
+          selection={ gridSelection }
         />
       ) }
 
@@ -676,13 +804,47 @@ export default function Home() {
         <p className="subtitle">Vibe coding html to a proper web reader for media servers...</p>
       </header>
 
-      { /* CLAUDE-ADDED: Multiselect's bulk-action bar -- Export only, no Download (the web reader
-           streams rather than keeping local files, so there's nothing to bulk-download here). */ }
+      { /* CLAUDE-ADDED: Multiselect's bulk-action bar. Download joins Export here now that the
+           installed app does keep local files -- same bulk action the Android app's own selection
+           bar has, which is what makes "download this whole series before a flight" one gesture
+           instead of one-book-at-a-time through each book's sheet. Shown only when the selection
+           actually contains downloadable audiobooks. */ }
       { selectionMode && (
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem", padding: "0.5rem 0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem", padding: "0.5rem 0", flexWrap: "wrap" }}>
           <span>{ selectedForExport.size } selected</span>
+          { selectedDownloadableCount > 0 && (
+            <button
+              type="button"
+              onClick={ () => {
+                downloadForOffline(Array.from(selectedForExport.values()));
+                setSelectedForExport(new Map());
+              } }
+            >
+              Download { selectedDownloadableCount } for offline
+            </button>
+          ) }
           <button type="button" onClick={ exportSelected }>Export</button>
           <button type="button" onClick={ () => setSelectedForExport(new Map()) }>Cancel</button>
+        </div>
+      ) }
+
+      { /* CLAUDE-ADDED: Live status for the shared download queue, shown wherever in the library you
+           happen to be. Without it a bulk download started from the bar above would immediately
+           clear the selection and then run completely invisibly -- the per-book chips are inside
+           each book's own sheet, and nobody watches a 600 MB transfer from inside a bottom sheet.
+           The detailed per-book list lives in the settings drawer's Offline Downloads section. */ }
+      { isStandalone && downloadQueue.active && (
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem", padding: "0.5rem 0", flexWrap: "wrap" }}>
+          <span>
+            Downloading { downloadQueue.active.title }
+            { downloadQueue.active.progress.total > 0
+              ? ` — ${ Math.round((downloadQueue.active.progress.loaded / downloadQueue.active.progress.total) * 100) }%`
+              : ` — ${ formatBytes(downloadQueue.active.progress.loaded) }` }
+            { downloadQueue.queued.length > 0 && ` (${ downloadQueue.queued.length } waiting)` }
+          </span>
+          <button type="button" onClick={ cancelAllDownloads }>
+            { downloadQueue.queued.length > 0 ? "Cancel all" : "Cancel" }
+          </button>
         </div>
       ) }
 
@@ -719,6 +881,7 @@ export default function Home() {
                 setIsBookSheetOpen(true);
               } }
               onContextMenu={ openContextMenu }
+              isUnavailableOffline={ isAudiobookUnavailableOffline }
               carousel={ key === "lastSeriesRead" || key === "recentlyAdded" }
               focusUrl={ key === "lastSeriesRead" ? lastSeriesReadFocusUrl : undefined }
               selectionMode={ selectionMode }
@@ -830,6 +993,7 @@ export default function Home() {
         onOpenChange={ (open) => {
           if (!open) setContextMenuState(null);
         } }
+        offlineDownloads={ offlineDownloadControls }
       />
 
       <StatefulShelfFormModal

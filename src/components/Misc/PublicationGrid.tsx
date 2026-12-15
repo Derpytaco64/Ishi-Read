@@ -141,6 +141,17 @@ export interface Publication {
   duration?: number | null;
 }
 
+// CLAUDE-ADDED: The three selection props below, bundled so the library's wrapper views
+// (StatefulMyLibraryView/StatefulSeriesView/StatefulShelfView) can forward multiselect as one prop
+// instead of three -- same shape they already use for isUnavailableOffline. Multiselect used to
+// reach only the home page's own shelves, which meant entering it from, say, the Audiobooks tab
+// showed the bulk-action bar over a grid that couldn't actually select anything.
+export interface GridSelectionControls {
+  selectionMode: boolean;
+  isSelected: (publication: Publication) => boolean;
+  onToggleSelect: (publication: Publication) => void;
+}
+
 export interface PublicationGridProps {
   publications: Publication[];
   columnWidth?: number;
@@ -175,6 +186,12 @@ export interface PublicationGridProps {
   selectionMode?: boolean;
   isSelected?: (publication: Publication) => boolean;
   onToggleSelect?: (publication: Publication) => void;
+  // CLAUDE-ADDED: Offline-download grey-out (see StatefulMyLibraryView's offlineControls) -- kept
+  // as a caller-supplied predicate rather than this component knowing anything about IndexedDB/
+  // offline state itself, same reasoning as onSelect/onContextMenu above. A true card is rendered
+  // inert (no href, no click/keyboard activation) instead of just dimmed, since it genuinely can't
+  // be opened right now.
+  isUnavailableOffline?: (publication: Publication) => boolean;
 }
 
 export const PublicationGrid = ({
@@ -196,6 +213,7 @@ export const PublicationGrid = ({
   selectionMode = false,
   isSelected,
   onToggleSelect,
+  isUnavailableOffline,
 }: PublicationGridProps) => {
   // CLAUDE-ADDED: Progress now comes from the server (see getBookProgress.ts). Only fetched here
   // when the caller hasn't already provided it via the progressByUrl prop.
@@ -338,75 +356,109 @@ export const PublicationGrid = ({
   // cardWidth defaults to columnWidth (the grid path's own sizing) but the carousel path passes its
   // measured carouselCardWidth instead, so the progress ring scales against the size the cover
   // actually renders at rather than the un-stretched columnWidth.
-  const renderCard = (publication: Publication, index: number, cardWidth: number = columnWidth) => (
-    <Link
-      // CLAUDE-ADDED: Cast to Route since publication.url is a dynamically-built manifest path that next.config.mjs's typedRoutes can't statically verify.
-      href={ publication.url as Route }
-      key={ index }
-      className={ classNames(publicationGridStyles.card, publication.isAudiobook && publicationGridStyles.cardAudiobook) }
-      onClick={ (e) => {
-        if (selectionMode) {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          onToggleSelect?.(publication);
-          return;
-        }
-        if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        onSelect(publication);
-      } }
-      onContextMenu={ onContextMenu ? (e) => {
-        e.preventDefault();
-        onContextMenu(e, publication);
-      } : undefined }
-    >
-      <figure className={ publicationGridStyles.cover }>
-        { renderCoverWithClass(publication) }
-      </figure>
-      { /* CLAUDE-ADDED: Sits in the bottom-right corner, same corner .info slides up to cover on hover -- .progressRing has a higher z-index so the ring stays visible on top of it instead of being hidden. Only shown once the book has actual saved progress. */ }
-      { progressByUrl[publication.url] !== undefined && (
-        <ProgressRing percent={ progressByUrl[publication.url] } coverWidth={ cardWidth } />
-      ) }
-      { /* CLAUDE-ADDED: Multiselect's per-cover indicator, same top-end badge convention as the
-           Android app's own BookCoverCard. */ }
-      { selectionMode && isSelected?.(publication) && (
-        <span
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: 6,
-            right: 6,
-            width: 22,
-            height: 22,
-            borderRadius: "50%",
-            background: "var(--color-primary, #3366ff)",
-            color: "#fff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 14,
-            lineHeight: 1,
-            zIndex: 2
-          }}
-        >
-          ✓
-        </span>
-      ) }
-      <div className={ publicationGridStyles.info }>
-        <h2 className={ publicationGridStyles.title }>
-          { publication.title }
-        </h2>
-        <p className={ publicationGridStyles.author }>
-          { publication.author }
-        </p>
-        { publication.rendition && (
-          <p className={ publicationGridStyles.rendition }>
-            { publication.rendition }
-          </p>
+  const renderCard = (publication: Publication, index: number, cardWidth: number = columnWidth) => {
+    const unavailable = isUnavailableOffline?.(publication) ?? false;
+
+    const cardClassName = classNames(
+      publicationGridStyles.card,
+      publication.isAudiobook && publicationGridStyles.cardAudiobook,
+      unavailable && publicationGridStyles.cardUnavailable
+    );
+
+    const cardBody = (
+      <>
+        <figure className={ publicationGridStyles.cover }>
+          { renderCoverWithClass(publication) }
+        </figure>
+        { /* CLAUDE-ADDED: Sits in the bottom-right corner, same corner .info slides up to cover on hover -- .progressRing has a higher z-index so the ring stays visible on top of it instead of being hidden. Only shown once the book has actual saved progress; suppressed for an unavailable card since its progress isn't reachable right now anyway. */ }
+        { !unavailable && progressByUrl[publication.url] !== undefined && (
+          <ProgressRing percent={ progressByUrl[publication.url] } coverWidth={ cardWidth } />
         ) }
-      </div>
-    </Link>
-  );
+        { /* CLAUDE-ADDED: Multiselect's per-cover indicator, same top-end badge convention as the
+             Android app's own BookCoverCard. */ }
+        { selectionMode && isSelected?.(publication) && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: 6,
+              right: 6,
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              background: "var(--color-primary, #3366ff)",
+              color: "#fff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 14,
+              lineHeight: 1,
+              zIndex: 2
+            }}
+          >
+            ✓
+          </span>
+        ) }
+        <div className={ publicationGridStyles.info }>
+          <h2 className={ publicationGridStyles.title }>
+            { publication.title }
+          </h2>
+          <p className={ publicationGridStyles.author }>
+            { publication.author }
+          </p>
+          { publication.rendition && (
+            <p className={ publicationGridStyles.rendition }>
+              { publication.rendition }
+            </p>
+          ) }
+          { /* CLAUDE-ADDED: The only indication (besides the dimming itself) of *why* this card is
+               inert -- grey-out alone could otherwise read as a loading/broken state. */ }
+          { unavailable && (
+            <p className={ publicationGridStyles.rendition }>Not downloaded</p>
+          ) }
+        </div>
+      </>
+    );
+
+    if (unavailable) {
+      return (
+        <div
+          key={ index }
+          className={ cardClassName }
+          aria-disabled="true"
+          aria-label={ `${ publication.title } -- not downloaded, unavailable offline` }
+        >
+          { cardBody }
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        // CLAUDE-ADDED: Cast to Route since publication.url is a dynamically-built manifest path that next.config.mjs's typedRoutes can't statically verify.
+        href={ publication.url as Route }
+        key={ index }
+        className={ cardClassName }
+        onClick={ (e) => {
+          if (selectionMode) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            onToggleSelect?.(publication);
+            return;
+          }
+          if (!onSelect || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onSelect(publication);
+        } }
+        onContextMenu={ onContextMenu ? (e) => {
+          e.preventDefault();
+          onContextMenu(e, publication);
+        } : undefined }
+      >
+        { cardBody }
+      </Link>
+    );
+  };
 
   if (carousel) {
     return (

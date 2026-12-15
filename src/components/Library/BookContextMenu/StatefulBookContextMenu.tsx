@@ -41,6 +41,20 @@ export interface StatefulBookContextMenuProps {
   canRemoveFromContinueReading: boolean;
   onRemoveFromContinueReading: (publication: Publication) => void;
   onOpenChange: (open: boolean) => void;
+  // CLAUDE-ADDED: Offline download/remove straight from the grid, so managing a download doesn't
+  // require opening the book sheet first -- the same reason the Android app puts Download on its
+  // own long-press/selection actions rather than only inside book detail. Left undefined outside
+  // the installed PWA (page.tsx gates it), which is also how a non-audiobook ends up with no rows
+  // here: getManifestUrl returns null for anything the offline store can't hold.
+  offlineDownloads?: OfflineDownloadMenuControls;
+}
+
+export interface OfflineDownloadMenuControls {
+  getManifestUrl: (publication: Publication) => string | null;
+  downloadedUrls: Set<string>;
+  isQueued: (manifestUrl: string) => boolean;
+  onDownload: (publication: Publication) => void;
+  onRemove: (publication: Publication) => void;
 }
 
 // CLAUDE-ADDED: There's no native "open at cursor position" trigger in react-aria-components --
@@ -58,9 +72,14 @@ export const StatefulBookContextMenu = ({
   onEnterSelectionMode,
   canRemoveFromContinueReading,
   onRemoveFromContinueReading,
-  onOpenChange
+  onOpenChange,
+  offlineDownloads
 }: StatefulBookContextMenuProps) => {
   if (!state) return null;
+
+  const offlineManifestUrl = offlineDownloads?.getManifestUrl(state.publication) ?? null;
+  const isDownloaded = !!offlineManifestUrl && offlineDownloads!.downloadedUrls.has(offlineManifestUrl);
+  const isQueued = !!offlineManifestUrl && offlineDownloads!.isQueued(offlineManifestUrl);
 
   return (
     <MenuTrigger isOpen onOpenChange={ onOpenChange }>
@@ -78,6 +97,29 @@ export const StatefulBookContextMenu = ({
             >
               Go to Series
             </MenuItem>
+          ) }
+
+          { /* CLAUDE-ADDED: Offline download controls -- see the offlineDownloads prop. Placed
+               above Export/Select because it's the one action here that's time-sensitive (it only
+               works while there's a connection) rather than always available. */ }
+          { offlineManifestUrl && (
+            isDownloaded ? (
+              <MenuItem
+                className={ styles.menuItem }
+                onAction={ () => offlineDownloads!.onRemove(state.publication) }
+              >
+                Remove Download
+              </MenuItem>
+            ) : (
+              <MenuItem
+                className={ styles.menuItem }
+                onAction={ () => offlineDownloads!.onDownload(state.publication) }
+                isDisabled={ isQueued }
+                textValue="Download for Offline"
+              >
+                { isQueued ? "Downloading…" : "Download for Offline" }
+              </MenuItem>
+            )
           ) }
 
           <MenuItem

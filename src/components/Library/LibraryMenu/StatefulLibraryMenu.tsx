@@ -32,6 +32,9 @@ import { CustomShelf, ShelfModalState } from "@/app/customShelves";
 import { useAccentColor } from "@/app/useAccentColor";
 import { MIN_COVER_SIZE, MAX_COVER_SIZE } from "@/app/coverSizeStorage";
 import { fetchLibraryPrefsFromServer, saveLibraryPrefsToServer } from "@/lib/userData/libraryPrefsApi";
+import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
+
+import { OfflineDownloadsSection } from "./OfflineDownloadsSection";
 
 import logo from "@/assets/ishamel.png";
 import floofLogo from "@/assets/foof_ishmael.png";
@@ -94,6 +97,9 @@ export const StatefulLibraryMenu = ({
   // CLAUDE-ADDED: Same confirm-before-delete pattern as StatefulAnnotationsContainer's
   // highlight/bookmark/note deletion -- a centered ThModal (not a native window.confirm) asking
   // "are you sure" before onDeleteShelf actually runs.
+  // CLAUDE-ADDED: Gates the offline-downloads section below -- see its own comment.
+  const isStandalone = useIsStandalonePwa();
+
   const [pendingDeleteShelfId, setPendingDeleteShelfId] = useState<string | null>(null);
   const pendingDeleteShelfName = shelves.find((shelf) => shelf.id === pendingDeleteShelfId)?.name;
 
@@ -512,6 +518,12 @@ export const StatefulLibraryMenu = ({
                 />
               </DisclosurePanel>
             </Disclosure>
+
+            { /* CLAUDE-ADDED: Device-local storage management for offline downloads -- same place
+                 in the settings drawer the Android app keeps its own "Downloaded files" section.
+                 Installed-PWA-only: a regular browser tab never downloads anything, so there would
+                 be nothing for this to manage and it shouldn't hint otherwise. */ }
+            { isStandalone && <OfflineDownloadsSection /> }
 
           </DisclosurePanel>
         </Disclosure>

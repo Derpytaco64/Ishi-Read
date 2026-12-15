@@ -5,6 +5,7 @@ import { ThStoreProvider } from "@/lib/ThStoreProvider";
 import { ThGlobalPreferencesProvider } from "@/preferences/ThGlobalPreferencesProvider";
 import { THEME_STORAGE_KEY } from "./themeStorage";
 import { ACCENT_COLOR_STORAGE_KEY, DEFAULT_ACCENT_COLOR } from "./accentColorStorage";
+import ServiceWorkerRegistration from "./ServiceWorkerRegistration";
 
 import "./reset.css";
 
@@ -43,8 +44,21 @@ export const runtime = "edge";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Thorium Web",
-  description: "Play with the capabilities of the Readium Web Toolkit",
+  title: "Ishi-Read",
+  description: "A self-hosted, multi-user EPUB/audiobook reader server.",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Ishi-Read",
+  },
 };
 
 export default function RootLayout({
@@ -59,6 +73,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={ { __html: themeInitScript } } />
       </head>
       <body className={ inter.className }>
+        <ServiceWorkerRegistration />
         <ThStoreProvider>
           <ThGlobalPreferencesProvider>
             { children }

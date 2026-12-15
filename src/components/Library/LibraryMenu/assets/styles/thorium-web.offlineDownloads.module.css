@@ -1,0 +1,117 @@
+/* CLAUDE-ADDED: The "Offline Downloads" section inside the library settings drawer -- see
+   OfflineDownloadsSection.tsx. Only the list/row chrome lives here; the disclosure trigger itself
+   reuses thorium-web.libraryMenu.module.css so this section looks like Shelves/Cover Size rather
+   than like a transplant. */
+
+.summary {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--th-color-text-secondary);
+}
+
+.warning {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #b3261e;
+}
+
+:global(html[data-theme="dark"]) .warning {
+  color: #f2b8b5;
+}
+
+.queue {
+  margin: 0 0 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  background-color: var(--th-color-primary);
+  font-size: 0.8rem;
+  color: var(--th-color-text);
+}
+
+.list {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  /* A device with twenty downloads shouldn't push the theme switch off the bottom of the drawer. */
+  max-height: 18rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowTitle {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--th-color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--th-color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.button {
+  flex-shrink: 0;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.78rem;
+  font-family: inherit;
+  color: var(--th-color-text);
+  background: transparent;
+  border: 1px solid var(--th-color-text-secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.button:hover {
+  background-color: var(--th-color-primary);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dangerButton {
+  composes: button;
+  color: #b3261e;
+  border-color: #b3261e;
+}
+
+:global(html[data-theme="dark"]) .dangerButton {
+  color: #f2b8b5;
+  border-color: #f2b8b5;
+}
+
+.confirmRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.confirmText {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  color: var(--th-color-text);
+}

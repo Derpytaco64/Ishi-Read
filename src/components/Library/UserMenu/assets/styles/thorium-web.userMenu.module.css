@@ -98,6 +98,18 @@
   background-color: var(--th-color-primary);
 }
 
+/* CLAUDE-ADDED: Matches the book context menu's own disabled treatment -- used by the offline-gated
+   Log Out / Refresh Manifest Cache rows (see StatefulUserMenu's isOfflineInstalled). */
+.menuItem[data-disabled] {
+  color: var(--th-color-text-secondary);
+  cursor: default;
+}
+
+.menuItem[data-disabled][data-focused],
+.menuItem[data-disabled][data-hovered] {
+  background-color: transparent;
+}
+
 .underlay {
   position: fixed;
   inset: 0;

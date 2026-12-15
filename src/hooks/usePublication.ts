@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@readium/shared";
 import {   
   Manifest, 
@@ -27,6 +27,9 @@ import { buildTocTree } from "@/helpers/buildTocTree";
 import { setReaderProfile, ReaderProfile } from "@/lib/readerReducer";
 import { deserializePositions } from "@/helpers/deserializePositions";
 import { ErrorHandler, ProcessedError } from "@/helpers/errorHandler";
+import { getOfflineAudiobook } from "@/offline/offlineBookStore";
+import { isStandaloneDisplayMode } from "@/offline/useIsStandalonePwa";
+import { buildOfflinePublication } from "@/offline/buildOfflinePublication";
 
 export interface UsePublicationOptions {
   url: string;
@@ -38,6 +41,14 @@ export interface UsePublicationReturn {
   // Loading states
   isLoading: boolean;
   error: ProcessedError | null;
+  // CLAUDE-ADDED: True when loading failed specifically because the device is offline and this
+  // book isn't one of its downloads -- so the reader can say that, instead of showing the generic
+  // network error, which reads as "something is broken" rather than "you didn't download this one."
+  // Reachable by opening a bookmark/shared link directly; the library grid already makes
+  // non-downloaded audiobooks inert while offline (see page.tsx's isAudiobookUnavailableOffline).
+  // Only ever true in the installed app -- see the check below for why a browser tab keeps the
+  // plain network error instead.
+  isUnavailableOffline: boolean;
 
   // Publication data
   publication: Publication | null;
@@ -163,6 +174,7 @@ export const usePublication = ({
   // Basic states
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ProcessedError | null>(null);
+  const [isUnavailableOffline, setIsUnavailableOffline] = useState(false);
   const [manifest, setManifest] = useState<object | null>(null);
   const [selfLink, setSelfLink] = useState<string | null>(null);
   const [localDataKey, setLocalDataKey] = useState<string | null>(null);
@@ -175,6 +187,11 @@ export const usePublication = ({
   const [isRTL, setIsRTL] = useState(false);
   const [isFXL, setIsFXL] = useState(false);
   const [hasDisplayTransformability, setHasDisplayTransformabilityState] = useState(false);
+
+  // CLAUDE-ADDED: buildOfflinePublication's blob: object URLs are only valid for this page's
+  // lifetime -- revoked on unmount/re-run below so repeatedly opening offline books in one session
+  // (e.g. navigating between them without a full reload) doesn't leak each one's full file size.
+  const offlineCleanupRef = useRef<(() => void) | null>(null);
 
   const handleManifestError = (error: unknown, context: string) => {
     console.error(`${ context }:`, error);
@@ -194,10 +211,78 @@ export const usePublication = ({
 
     setIsLoading(true);
     setError(null);
-    
+    setIsUnavailableOffline(false);
+
     // Decode URL if needed
     const decodedUrl = decodeURIComponent(url);
-    
+
+    let cancelled = false;
+
+    // CLAUDE-ADDED: Offline-downloaded audiobooks skip the network path entirely -- see
+    // src/offline/buildOfflinePublication.ts. Checked first and falls through to the existing
+    // online path (loadOnline, unchanged below) if nothing's downloaded for this URL. Only audio
+    // downloads exist today (no EPUB/PDF/CBZ offline support yet); customFetcher callers (the demo
+    // /manifest route) never have an offline record for their URL, so this never false-positives.
+    (async () => {
+      if (!customFetcher) {
+        try {
+          const offlineRecord = await getOfflineAudiobook(decodedUrl);
+          if (offlineRecord && !cancelled) {
+            const { manifestObj, publication: pub, manifestJson, cleanup } = buildOfflinePublication(offlineRecord);
+            offlineCleanupRef.current = cleanup;
+
+            setManifest(manifestJson as object);
+            setSelfLink(decodedUrl);
+            setLocalDataKey(`${ decodedUrl }-current-location`);
+
+            const detectedProfile = detectProfile(manifestObj);
+            setProfile(detectedProfile);
+            dispatch(setReaderProfile(detectedProfile));
+
+            if (detectedProfile === "audio") {
+              const tocLinks = manifestObj.toc?.items && manifestObj.toc.items.length > 0
+                ? manifestObj.toc.items
+                : manifestObj.readingOrder?.items || [];
+              const publicationTitle = manifestObj.metadata.title.getTranslation("en");
+              let idCounter = 0;
+              const idGenerator = () => `toc-${ ++idCounter }`;
+              const readingOrderHrefs = new Set(manifestObj.readingOrder?.items.map((item) => item.href) || []);
+              dispatch(setTocTree(buildTocTree(tocLinks, idGenerator, undefined, publicationTitle, readingOrderHrefs)));
+            }
+
+            setPublication(pub);
+            setIsLoading(false);
+            return;
+          }
+        } catch (offlineError) {
+          console.error("Error loading offline audiobook, falling back to network:", offlineError);
+        }
+
+        // CLAUDE-ADDED: Nothing downloaded for this book and no connection to stream it with.
+        // loadOnline() would get there eventually, but only by way of a failed fetch reported as a
+        // generic network error -- so answer the actual question here instead. Checked after the
+        // offline lookup, never before it, so a downloaded book still opens in airplane mode.
+        //
+        // Installed app only. In a regular browser tab there is no download UI at all, so telling
+        // someone to "download it for offline listening" would point at a button that isn't there
+        // -- a plain browser tab keeps the behaviour it has always had, falling through to
+        // loadOnline() and reporting the real network failure.
+        if (
+          !cancelled
+          && isStandaloneDisplayMode()
+          && typeof navigator !== "undefined"
+          && navigator.onLine === false
+        ) {
+          setIsUnavailableOffline(true);
+          handleManifestError(new Error("Publication is not available offline"), "Offline");
+          return;
+        }
+      }
+
+      if (!cancelled) loadOnline();
+    })();
+
+    function loadOnline() {
     const manifestLink = new Link({ href: decodedUrl });
     const fetcher = customFetcher || new HttpFetcher(undefined);
 
@@ -314,6 +399,13 @@ export const usePublication = ({
     } catch (error: unknown) {
       handleManifestError(error, "Error loading manifest");
     }
+    }
+
+    return () => {
+      cancelled = true;
+      offlineCleanupRef.current?.();
+      offlineCleanupRef.current = null;
+    };
   }, [url, customFetcher, dispatch]);
 
   // Process publication metadata when publication is ready
@@ -375,6 +467,7 @@ export const usePublication = ({
   return {
     isLoading,
     error,
+    isUnavailableOffline,
     publication,
     manifest,
     selfLink,

@@ -6,6 +6,7 @@ import overflowMenuStyles from "../Actions/assets/styles/thorium-web.overflow.mo
 
 import { StatefulBackLink } from "../StatefulBackLink";
 import { StatefulCollapsibleActionsBar } from "../Actions/StatefulCollapsibleActionsBar";
+import { StatefulOfflinePlayerChip } from "./StatefulOfflinePlayerChip";
 
 import { useReaderHeaderBase } from "../hooks/useReaderHeaderBase";
 import { useAudioPreferences } from "@/preferences/hooks/useAudioPreferences";
@@ -15,9 +16,18 @@ import classNames from "classnames";
 export const StatefulPlayerHeader = ({
   actionKeys,
   actionsOrder,
+  offlineManifestUrl,
+  offlineTitle = "",
+  offlineAuthor = "",
 }: {
   actionKeys: string[];
   actionsOrder: string[];
+  // CLAUDE-ADDED: Offline download chip, rendered into the header's otherwise-unused centre column
+  // (the audio player has no running head) -- see StatefulOfflinePlayerChip, which renders nothing
+  // outside the installed app or when there's no manifest URL to key a download by.
+  offlineManifestUrl?: string | null;
+  offlineTitle?: string;
+  offlineAuthor?: string;
 }) => {
   const {
     headerRef, listActionItems, t,
@@ -32,6 +42,12 @@ export const StatefulPlayerHeader = ({
         className={ classNames(audioLayoutStyles.topBar, readerHeaderStyles.header) }
       >
         { preferences.theming.header?.backLink && <StatefulBackLink className={ readerHeaderStyles.backlinkWrapper } /> }
+
+        <StatefulOfflinePlayerChip
+          manifestUrl={ offlineManifestUrl ?? null }
+          title={ offlineTitle }
+          author={ offlineAuthor }
+        />
 
         <StatefulCollapsibleActionsBar
           id="reader-header-overflowMenu"

@@ -23,6 +23,8 @@ import { useAppDispatch } from "@/lib/hooks";
 import { openImageOverlay } from "@/lib/imageOverlayReducer";
 
 import { getManifestUrlFromBookUrl } from "@/helpers/getBookProgress";
+import { useOfflineAudiobook } from "@/offline/useOfflineAudiobook";
+import { useIsStandalonePwa } from "@/offline/useIsStandalonePwa";
 import { fetchPositionFromServer } from "@/lib/userData/positionApi";
 import { fetchReadingTimeFromServer } from "@/lib/userData/readingTimeApi";
 import { fetchDailyReadingHistoryFromServer } from "@/lib/userData/dailyReadingHistoryApi";
@@ -219,6 +221,16 @@ export const StatefulBookSheet = ({
   if (publication && publication !== displayed) {
     setDisplayed(publication);
   }
+
+  // CLAUDE-ADDED: Audiobook-only for now (see src/offline -- no EPUB/PDF/CBZ offline support yet),
+  // and installed-PWA-only (see useIsStandalonePwa's own comment) -- a regular browser tab isn't
+  // really doing any offline-capable reading, so it sees no trace of this control.
+  // manifestUrl/title/author default to "" when nothing's displayed; useOfflineAudiobook treats a
+  // null manifestUrl as a no-op, so this is safe to call unconditionally (hooks can't be
+  // conditional) even while the sheet is closed.
+  const isStandalone = useIsStandalonePwa();
+  const offlineManifestUrl = displayed?.isAudiobook ? getManifestUrlFromBookUrl(displayed.url) : null;
+  const offlineAudiobook = useOfflineAudiobook(offlineManifestUrl, displayed?.title ?? "", displayed?.author ?? "");
 
   const dispatch = useAppDispatch();
 
@@ -717,6 +729,77 @@ export const StatefulBookSheet = ({
               ) }
             </div>
           </div>
+
+          { /* CLAUDE-ADDED: "Download for offline" control -- audiobook-only for now, see
+               src/offline. Reuses .chip/.chipButton (same pill look as the "Copy UUID" row below)
+               rather than introducing new styles for what's functionally the same kind of control. */ }
+          { displayed.isAudiobook && isStandalone && (
+            <div className={ styles.chipRow }>
+              { offlineAudiobook.state.status === "not-downloaded" && (
+                <span className={ styles.chip }>
+                  <strong>Offline:</strong>
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.download }>
+                    Download
+                  </button>
+                </span>
+              ) }
+              { /* CLAUDE-ADDED: Waiting behind other downloads in the shared queue (see
+                   offlineDownloadQueue) -- reported honestly as "queued" rather than as a
+                   transfer that's suspiciously stuck at 0%. */ }
+              { offlineAudiobook.state.status === "queued" && (
+                <span className={ styles.chip }>
+                  <strong>Queued for download</strong>
+                  { offlineAudiobook.state.position > 1 && ` (#${ offlineAudiobook.state.position })` }
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.cancel }>
+                    Cancel
+                  </button>
+                </span>
+              ) }
+              { offlineAudiobook.state.status === "downloading" && (
+                <span className={ styles.chip }>
+                  <strong>Downloading…</strong>
+                  { offlineAudiobook.state.progress.total > 0
+                    ? `${ Math.round((offlineAudiobook.state.progress.loaded / offlineAudiobook.state.progress.total) * 100) }%`
+                    : `${ (offlineAudiobook.state.progress.loaded / 1_000_000).toFixed(1) } MB` }
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.cancel }>
+                    Cancel
+                  </button>
+                </span>
+              ) }
+              { offlineAudiobook.state.status === "downloaded" && (
+                <span className={ styles.chip }>
+                  <strong>Offline:</strong>
+                  { (offlineAudiobook.state.sizeBytes / 1_000_000).toFixed(0) } MB on this device
+                  { !offlineAudiobook.state.storagePersisted && " (not protected from cleanup)" }
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.remove }>
+                    Remove
+                  </button>
+                </span>
+              ) }
+              { /* CLAUDE-ADDED: The browser reclaimed this download on its own -- say so plainly
+                   rather than silently showing a Download button again, since the point is that
+                   the user finds out now, while they still have a connection. */ }
+              { offlineAudiobook.state.status === "evicted" && (
+                <span className={ styles.chip }>
+                  <strong>Offline copy was removed by the browser</strong>
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.download }>
+                    Download again
+                  </button>
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.dismissEvicted }>
+                    Dismiss
+                  </button>
+                </span>
+              ) }
+              { offlineAudiobook.state.status === "error" && (
+                <span className={ styles.chip }>
+                  <strong>Offline download failed:</strong> { offlineAudiobook.state.message }
+                  <button type="button" className={ styles.chipButton } onClick={ offlineAudiobook.download }>
+                    Retry
+                  </button>
+                </span>
+              ) }
+            </div>
+          ) }
 
           { /* CLAUDE-ADDED: calibre-style metadata panel -- everything here is sourced from
                manifest.metadata (see src/app/api/books/route.ts) except fileSize, which comes from

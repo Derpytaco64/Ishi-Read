@@ -8,7 +8,7 @@ import classNames from "classnames";
 
 import { ThGrid } from "@/core/Components";
 import { ThDropdown } from "@/core/Components/Settings/ThDropdown/ThDropdown";
-import { Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
+import { GridSelectionControls, Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
 
 import BackIcon from "./assets/icons/back.svg";
 
@@ -27,6 +27,13 @@ export interface StatefulSeriesViewProps {
   // to land on the right series without needing an effect to react to later prop changes. Must be
   // built with seriesKey() below, not a bare series name -- see that function's comment.
   initialSelectedSeriesKey?: string | null;
+  // CLAUDE-ADDED: Offline grey-out, forwarded to PublicationGrid -- see page.tsx's
+  // isAudiobookUnavailableOffline, which every library grid shares.
+  isUnavailableOffline?: (publication: Publication) => boolean;
+  // CLAUDE-ADDED: Multiselect, forwarded to PublicationGrid -- see GridSelectionControls. Without
+  // it, entering selection mode from a book in this view showed the bulk-action bar but left this
+  // grid unable to select anything, which is what made "download a whole series" impossible.
+  selection?: GridSelectionControls;
 }
 
 // CLAUDE-ADDED: The same series name can legitimately exist twice -- once as an ebook series, once
@@ -113,7 +120,9 @@ export const StatefulSeriesView = ({
   progressByUrl,
   onSelectBook,
   onContextMenu,
-  initialSelectedSeriesKey
+  initialSelectedSeriesKey,
+  isUnavailableOffline,
+  selection
 }: StatefulSeriesViewProps) => {
   const [selectedSeries, setSelectedSeries] = useState<string | null>(initialSelectedSeriesKey ?? null);
   const [sortDirection, setSortDirection] = useState<SeriesSortDirection>(DEFAULT_SERIES_SORT_DIRECTION);
@@ -257,6 +266,10 @@ export const StatefulSeriesView = ({
           columnWidth={ coverSize }
           onSelect={ onSelectBook }
           onContextMenu={ onContextMenu }
+          isUnavailableOffline={ isUnavailableOffline }
+          selectionMode={ selection?.selectionMode }
+          isSelected={ selection?.isSelected }
+          onToggleSelect={ selection?.onToggleSelect }
         />
       </>
     );

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 
-import { Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
+import { GridSelectionControls, Publication, PublicationGrid } from "@/components/Misc/PublicationGrid";
 import { ThDropdown } from "@/core/Components/Settings/ThDropdown/ThDropdown";
 
 import { CustomShelf } from "@/app/customShelves";
@@ -18,6 +18,12 @@ export interface StatefulShelfViewProps {
   progressByUrl: Record<string, number>;
   onSelectBook: (publication: Publication) => void;
   onContextMenu?: (e: React.MouseEvent, publication: Publication) => void;
+  // CLAUDE-ADDED: Offline grey-out, forwarded to PublicationGrid -- see page.tsx's
+  // isAudiobookUnavailableOffline, which every library grid shares.
+  isUnavailableOffline?: (publication: Publication) => boolean;
+  // CLAUDE-ADDED: Multiselect, forwarded to PublicationGrid -- see GridSelectionControls and the
+  // identical prop on StatefulSeriesView.
+  selection?: GridSelectionControls;
 }
 
 const renderBookCover = (publication: Publication) => (
@@ -37,7 +43,9 @@ export const StatefulShelfView = ({
   coverSize,
   progressByUrl,
   onSelectBook,
-  onContextMenu
+  onContextMenu,
+  isUnavailableOffline,
+  selection
 }: StatefulShelfViewProps) => {
   const [sortMode, setSortMode] = useState<SortMode>(DEFAULT_SORT_MODE);
 
@@ -107,6 +115,10 @@ export const StatefulShelfView = ({
             columnWidth={ coverSize }
             onSelect={ onSelectBook }
             onContextMenu={ onContextMenu }
+            isUnavailableOffline={ isUnavailableOffline }
+            selectionMode={ selection?.selectionMode }
+            isSelected={ selection?.isSelected }
+            onToggleSelect={ selection?.onToggleSelect }
           />
         </>
       ) }

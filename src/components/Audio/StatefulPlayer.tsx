@@ -71,6 +71,9 @@ import debounce from "debounce";
 export interface StatefulPlayerProps {
   publication: Publication;
   localDataKey: string | null;
+  // CLAUDE-ADDED: See StatefulReaderWrapper's own comment -- only used to drive the header's
+  // offline download chip, which renders nothing when it's absent.
+  offlineManifestUrl?: string | null;
   plugins?: any[];
   positionStorage?: PositionStorage;
   coverUrl?: string;
@@ -80,6 +83,7 @@ export interface StatefulPlayerProps {
 export const StatefulPlayer = ({
   publication,
   localDataKey,
+  offlineManifestUrl,
   plugins,
   positionStorage,
   coverUrl,
@@ -104,12 +108,12 @@ export const StatefulPlayer = ({
 
   return (
     <ThPluginProvider>
-      <StatefulPlayerInner publication={ publication } localDataKey={ localDataKey } positionStorage={ positionStorage } coverUrl={ coverUrl } containerRefSetter={ containerRefSetter } />
+      <StatefulPlayerInner publication={ publication } localDataKey={ localDataKey } offlineManifestUrl={ offlineManifestUrl } positionStorage={ positionStorage } coverUrl={ coverUrl } containerRefSetter={ containerRefSetter } />
     </ThPluginProvider>
   );
 };
 
-const StatefulPlayerInner = ({ publication, localDataKey, positionStorage, coverUrl, containerRefSetter }: { publication: Publication; localDataKey: string | null; positionStorage?: PositionStorage; coverUrl?: string; containerRefSetter?: (el: Element | null) => void }) => {
+const StatefulPlayerInner = ({ publication, localDataKey, offlineManifestUrl, positionStorage, coverUrl, containerRefSetter }: { publication: Publication; localDataKey: string | null; offlineManifestUrl?: string | null; positionStorage?: PositionStorage; coverUrl?: string; containerRefSetter?: (el: Element | null) => void }) => {
   const { preferences } = useAudioPreferences();
   const { t } = useI18n();
   const profile = useAppSelector(state => state.reader.profile);
@@ -468,6 +472,9 @@ const StatefulPlayerInner = ({ publication, localDataKey, positionStorage, cover
             <StatefulPlayerHeader
               actionKeys={ preferences.actions.secondary.displayOrder as string[] }
               actionsOrder={ preferences.actions.secondary.displayOrder as string[] }
+              offlineManifestUrl={ offlineManifestUrl }
+              offlineTitle={ publication.metadata.title.getTranslation("en") }
+              offlineAuthor={ publication.metadata.authors?.items.map((author) => author.name.getTranslation("en")).join(", ") ?? "" }
             />
 
             <article
